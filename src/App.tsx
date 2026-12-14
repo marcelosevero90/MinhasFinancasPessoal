@@ -6,6 +6,8 @@ import { EntryModal } from './components/EntryModal';
 import { Header } from './components/Header';
 import { Navigation, TabKey } from './components/Navigation';
 import { PaymentModal } from './components/PaymentModal';
+import { ReplicateModal } from './components/ReplicateModal';
+import { ReportView } from './components/ReportView';
 import { SuggestionsView } from './components/SuggestionsView';
 import { useFinanceData } from './hooks/useFinanceData';
 import { EntryType, MonthEntry } from './types/finance';
@@ -28,6 +30,7 @@ export function App() {
     saveEntry,
     deleteEntry,
     copyPreviousMonth,
+    replicatePeriod,
     restoreDefaults,
     resetMonthValues,
     importAppData,
@@ -40,6 +43,8 @@ export function App() {
   const [newEntryDefaultType, setNewEntryDefaultType] = useState<EntryType>('expense');
   const [paymentModalEntryId, setPaymentModalEntryId] = useState<string | null>(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [replicateModalOpen, setReplicateModalOpen] = useState(false);
+  const [replicateDefaultScope, setReplicateDefaultScope] = useState<'all' | 'expense' | 'income'>('all');
 
   const paymentModalEntry = useMemo(
     () => currentMonthData.entries.find((e) => e.id === paymentModalEntryId) ?? null,
@@ -116,7 +121,10 @@ export function App() {
             onOpenPaymentModal={(entry) => setPaymentModalEntryId(entry.id)}
             onOpenEditModal={openEditModal}
             onOpenNewModal={() => openNewModal('expense')}
-            onCopyPreviousMonth={copyPreviousMonth}
+            onOpenReplicateModal={() => {
+              setReplicateDefaultScope('expense');
+              setReplicateModalOpen(true);
+            }}
           />
         )}
 
@@ -130,7 +138,20 @@ export function App() {
             onOpenPaymentModal={(entry) => setPaymentModalEntryId(entry.id)}
             onOpenEditModal={openEditModal}
             onOpenNewModal={() => openNewModal('income')}
-            onCopyPreviousMonth={copyPreviousMonth}
+            onOpenReplicateModal={() => {
+              setReplicateDefaultScope('income');
+              setReplicateModalOpen(true);
+            }}
+          />
+        )}
+
+        {activeTab === 'report' && (
+          <ReportView
+            appData={data}
+            currentMonth={currentMonthData}
+            summary={summary}
+            onSelectMonth={(mKey) => changeMonth(mKey)}
+            onNotify={notify}
           />
         )}
 
@@ -165,9 +186,22 @@ export function App() {
         currentMonth={currentMonthData}
         onImport={importAppData}
         onCopyPreviousMonth={copyPreviousMonth}
+        onOpenReplicateModal={() => {
+          setReplicateDefaultScope('all');
+          setReplicateModalOpen(true);
+        }}
         onRestoreDefaults={restoreDefaults}
         onResetMonth={resetMonthValues}
         onNotify={notify}
+      />
+
+      <ReplicateModal
+        open={replicateModalOpen}
+        onClose={() => setReplicateModalOpen(false)}
+        selectedMonth={selectedMonth}
+        appData={data}
+        defaultScope={replicateDefaultScope}
+        onReplicate={replicatePeriod}
       />
 
       {toastMessage && (

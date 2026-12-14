@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Copy, Download, FileSpreadsheet, RotateCcw, Trash, Upload, X } from 'lucide-react';
+import { CalendarRange, Copy, Download, FileSpreadsheet, RotateCcw, Trash, Upload, X } from 'lucide-react';
 import { exportBackupJSON, exportMonthCSV, parseBackupJSON } from '../services/storage';
 import { AppData, MonthData } from '../types/finance';
 import { formatMonthLabel } from '../utils/currency';
@@ -12,6 +12,7 @@ interface BackupModalProps {
   currentMonth: MonthData;
   onImport: (data: AppData) => void;
   onCopyPreviousMonth: () => void;
+  onOpenReplicateModal: () => void;
   onRestoreDefaults: () => void;
   onResetMonth: () => void;
   onNotify: (msg: string) => void;
@@ -36,6 +37,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   currentMonth,
   onImport,
   onCopyPreviousMonth,
+  onOpenReplicateModal,
   onRestoreDefaults,
   onResetMonth,
   onNotify,
@@ -102,6 +104,18 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           <button type="button" className="btn" onClick={handleExportCSV}>
             <FileSpreadsheet size={17} />
             <span>Exportar Mês (Excel CSV)</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              onClose();
+              onOpenReplicateModal();
+            }}
+          >
+            <CalendarRange size={17} />
+            <span>Replicar por Período</span>
           </button>
 
           <button

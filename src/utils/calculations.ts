@@ -1,13 +1,15 @@
-import { ALL_CATEGORIES, CATEGORY_MAP } from '../data/categories';
+import { ALL_CATEGORIES, CATEGORY_MAP, PAYMENT_METHOD_LABELS } from '../data/categories';
 import {
+  AppData,
   CategorySummary,
   CreditCardSummary,
   EntryStatus,
   FinancialSummary,
   MonthData,
   MonthEntry,
+  PaymentMethod,
 } from '../types/finance';
-import { roundMoney } from './currency';
+import { formatShortMonthLabel, roundMoney } from './currency';
 
 export function deriveStatus(amount: number, paidAmount: number): EntryStatus {
   const safeAmount = roundMoney(amount);
@@ -253,4 +255,148 @@ function computeHealthScore(params: {
   }
 
   return Math.max(5, Math.min(100, Math.round(score)));
+}
+
+export interface AnnualMonthRow {
+  monthKey: string;
+  label: string;
+  totalIncome: number;
+  receivedIncome: number;
+  totalExpense: number;
+  paidExpense: number;
+  pendingExpense: number;
+  balance: number;
+  realizedBalance: number;
+  savingsRate: number;
+  creditCardTotal: number;
+  hasData: boolean;
+}
+
+export interface AnnualReport {
+  year: number;
+  months: AnnualMonthRow[];
+  yearIncome: number;
+  yearReceivedIncome: number;
+  yearExpense: number;
+  yearPaidExpense: number;
+  yearPendingExpense: number;
+  yearBalance: number;
+  yearRealizedBalance: number;
+  avgMonthlyExpense: number;
+  avgMonthlyIncome: number;
+  activeMonthsCount: number;
+  bestMonth: AnnualMonthRow | null;
+  worstMonth: AnnualMonthRow | null;
+}
+
+export function calculateAnnualReport(data: AppData, year: number): AnnualReport {
+  const months: AnnualMonthRow[] = [];
+  let yearIncome = 0;
+  let yearReceivedIncome = 0;
+  let yearExpense = 0;
+  let yearPaidExpense = 0;
+  let yearPendingExpense = 0;
+
+  for (let m = 1; m <= 12; m++) {
+    const monthKey = `${year}-${String(m).padStart(2, '0')}`;
+    const monthData = data.months[monthKey];
+
+    if (!monthData) {
+      months.push({
+        monthKey,
+        label: formatShortMonthLabel(monthKey).split('/')[0] ?? String(m),
+        totalIncome: 0,
+        receivedIncome: 0,
+        totalExpense: 0,
+        paidExpense: 0,
+        pendingExpense: 0,
+        balance: 0,
+        realizedBalance: 0,
+        savingsRate: 0,
+        creditCardTotal: 0,
+        hasData: false,
+      });
+      continue;
+    }
+
+    const summary = calculateSummary(monthData);
+    const hasData = summary.totalIncome > 0 || summary.totalExpense > 0;
+    yearIncome = roundMoney(yearIncome + summary.totalIncome);
+    yearReceivedIncome = roundMoney(yearReceivedIncome + summary.receivedIncome);
+    yearExpense = roundMoney(yearExpense + summary.totalExpense);
+    yearPaidExpense = roundMoney(yearPaidExpense + summary.paidExpense);
+    yearPendingExpense = roundMoney(yearPendingExpense + summary.pendingExpense);
+
+    months.push({
+      monthKey,
+      label: formatShortMonthLabel(monthKey).split('/')[0] ?? String(m),
+      totalIncome: summary.totalIncome,
+      receivedIncome: summary.receivedIncome,
+      totalExpense: summary.totalExpense,
+      paidExpense: summary.paidExpense,
+      pendingExpense: summary.pendingExpense,
+      balance: summary.balance,
+      realizedBalance: summary.realizedBalance,
+      savingsRate: summary.savingsRate,
+      creditCardTotal: summary.creditCardTotal,
+      hasData,
+    });
+  }
+
+  const active = months.filter((r) => r.hasData);
+  const activeMonthsCount = active.length;
+  const bestMonth = active.length > 0 ? active.slice().sort((a, b) => b.balance - a.balance)[0]! : null;
+  const worstMonth = active.length > 0 ? active.slice().sort((a, b) => a.balance - b.balance)[0]! : null;
+
+  return {
+    year,
+    months,
+    yearIncome,
+    yearReceivedIncome,
+    yearExpense,
+    yearPaidExpense,
+    yearPendingExpense,
+    yearBalance: roundMoney(yearIncome - yearExpense),
+    yearRealizedBalance: roundMoney(yearReceivedIncome - yearPaidExpense),
+    avgMonthlyExpense: activeMonthsCount > 0 ? roundMoney(yearExpense / activeMonthsCount) : 0,
+    avgMonthlyIncome: activeMonthsCount > 0 ? roundMoney(yearIncome / activeMonthsCount) : 0,
+    activeMonthsCount,
+    bestMonth,
+    worstMonth,
+  };
+}
+
+export interface PaymentMethodBreakdown {
+  key: PaymentMethod | 'unassigned';
+  label: string;
+  total: number;
+  paid: number;
+  count: number;
+}
+
+export function calculatePaymentMethodBreakdown(monthData: MonthData): PaymentMethodBreakdown[] {
+  const acc: Record<string, { total: number; paid: number; count: number }> = {};
+
+  for (const entry of monthData.entries) {
+    if (entry.type !== 'expense' || entry.amount <= 0) continue;
+    const key = entry.paymentMethod ?? 'unassigned';
+    const current = acc[key] ?? { total: 0, paid: 0, count: 0 };
+    current.total = roundMoney(current.total + entry.amount);
+    current.paid = roundMoney(current.paid + getEffectivePaidAmount(entry));
+    current.count += 1;
+    acc[key] = current;
+  }
+
+  return Object.entries(acc)
+    .map(([key, stats]) => ({
+      key: key as PaymentMethod | 'unassigned',
+      label:
+        key === 'unassigned'
+          ? 'Sem forma definida'
+          : PAYMENT_METHOD_LABELS[key as PaymentMethod],
+      total: stats.total,
+      paid: stats.paid,
+      count: stats.count,
+    }))
+    .sort((a, b) => b.total - a.total);
 }

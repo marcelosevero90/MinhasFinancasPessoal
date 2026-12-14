@@ -10,7 +10,7 @@ import {
   PaymentRecord,
   ThemePreference,
 } from '../types/finance';
-import { deriveStatus, getEffectivePaidAmount } from '../utils/calculations';
+import { calculateAnnualReport, deriveStatus, getEffectivePaidAmount } from '../utils/calculations';
 import { getCurrentMonthKey, getTodayISO, roundMoney, shiftMonthKey } from '../utils/currency';
 
 export const STORAGE_KEY = 'minhas_financas_v1';
@@ -857,4 +857,175 @@ export function exportMonthCSV(monthData: MonthData): string {
     });
 
   return '\uFEFF' + [headers.map(escapeCell).join(';'), ...rows].join('\r\n');
+}
+
+export interface ReplicateOptions {
+  sourceMonthKey: string;
+  targetFromMonth: string;
+  targetToMonth: string;
+  scope: 'all' | 'expense' | 'income';
+  overwriteExisting: boolean;
+  includeZeroValues?: boolean;
+}
+
+export function listMonthRange(fromKey: string, toKey: string): string[] {
+  if (!/^\d{4}-\d{2}$/.test(fromKey) || !/^\d{4}-\d{2}$/.test(toKey)) {
+    return [];
+  }
+  if (fromKey > toKey) return [];
+
+  const result: string[] = [];
+  let cursor = fromKey;
+  for (let i = 0; i < 36; i++) {
+    result.push(cursor);
+    if (cursor === toKey) break;
+    cursor = shiftMonthKey(cursor, 1);
+  }
+  return result;
+}
+
+export function replicateValues(
+  data: AppData,
+  options: ReplicateOptions,
+): { data: AppData; monthsAffected: number; entriesUpdated: number } {
+  const sourceMonth = data.months[options.sourceMonthKey];
+  if (!sourceMonth) {
+    return { data, monthsAffected: 0, entriesUpdated: 0 };
+  }
+
+  const range = listMonthRange(options.targetFromMonth, options.targetToMonth).filter(
+    (m) => m !== options.sourceMonthKey,
+  );
+  if (range.length === 0) {
+    return { data, monthsAffected: 0, entriesUpdated: 0 };
+  }
+
+  const sourceEntries = sourceMonth.entries.filter((entry) => {
+    if (entry.installmentGroupId) return false;
+    if (options.scope !== 'all' && entry.type !== options.scope) return false;
+    if (!options.includeZeroValues && entry.amount <= 0) return false;
+    return true;
+  });
+
+  if (sourceEntries.length === 0) {
+    return { data, monthsAffected: 0, entriesUpdated: 0 };
+  }
+
+  let nextData = data;
+  let monthsAffected = 0;
+  let entriesUpdated = 0;
+  const now = new Date().toISOString();
+
+  for (const targetMonthKey of range) {
+    nextData = ensureMonthExists(nextData, targetMonthKey);
+    const targetMonth = nextData.months[targetMonthKey]!;
+
+    const byTemplate = new Map<string, number>();
+    const byName = new Map<string, number>();
+    const updatedEntries = targetMonth.entries.map((entry, idx) => {
+      if (entry.templateId) byTemplate.set(entry.templateId, idx);
+      byName.set(`${entry.type}:${entry.name.toLowerCase()}`, idx);
+      return entry;
+    });
+
+    let changedInMonth = 0;
+
+    for (const src of sourceEntries) {
+      const existingIdx =
+        (src.templateId ? byTemplate.get(src.templateId) : undefined) ??
+        byName.get(`${src.type}:${src.name.toLowerCase()}`);
+
+      if (existingIdx !== undefined) {
+        const current = updatedEntries[existingIdx]!;
+        if (options.overwriteExisting || (current.amount === 0 && src.amount > 0)) {
+          updatedEntries[existingIdx] = {
+            ...current,
+            amount: src.amount,
+            paidAmount: 0,
+            status: 'pending',
+            paymentMethod: src.paymentMethod,
+            creditCardName: src.creditCardName,
+            dueDay: src.dueDay,
+            payments: [],
+            paidAt: undefined,
+            updatedAt: now,
+          };
+          changedInMonth += 1;
+        }
+      } else if (src.amount > 0) {
+        const cloned: MonthEntry = {
+          id: createId('entry'),
+          templateId: src.templateId,
+          name: src.name,
+          type: src.type,
+          categoryId: src.categoryId,
+          amount: src.amount,
+          paidAmount: 0,
+          status: 'pending',
+          paymentMethod: src.paymentMethod,
+          creditCardName: src.creditCardName,
+          dueDay: src.dueDay,
+          notes: src.notes,
+          isRecurring: src.isRecurring,
+          payments: [],
+          updatedAt: now,
+        };
+        updatedEntries.push(cloned);
+        if (cloned.templateId) byTemplate.set(cloned.templateId, updatedEntries.length - 1);
+        byName.set(`${cloned.type}:${cloned.name.toLowerCase()}`, updatedEntries.length - 1);
+        changedInMonth += 1;
+      }
+    }
+
+    if (changedInMonth > 0) {
+      monthsAffected += 1;
+      entriesUpdated += changedInMonth;
+      nextData = {
+        ...nextData,
+        months: {
+          ...nextData.months,
+          [targetMonthKey]: {
+            ...targetMonth,
+            entries: updatedEntries,
+          },
+        },
+      };
+    }
+  }
+
+  return { data: nextData, monthsAffected, entriesUpdated };
+}
+
+export function exportYearCSV(data: AppData, year: number): string {
+  const report = calculateAnnualReport(data, year);
+  const headers = [
+    'Mês',
+    'Receitas (R$)',
+    'Recebido (R$)',
+    'Despesas (R$)',
+    'Já Pago (R$)',
+    'Falta Pagar (R$)',
+    'Saldo Previsto (R$)',
+    'Saldo em Caixa (R$)',
+    'No Crédito (R$)',
+    'Margem (%)',
+  ];
+
+  const fmt = (n: number) => n.toFixed(2).replace('.', ',');
+  const rows = report.months.map((row) =>
+    [
+      `${row.label}/${year}`,
+      fmt(row.totalIncome),
+      fmt(row.receivedIncome),
+      fmt(row.totalExpense),
+      fmt(row.paidExpense),
+      fmt(row.pendingExpense),
+      fmt(row.balance),
+      fmt(row.realizedBalance),
+      fmt(row.creditCardTotal),
+      `${row.savingsRate.toFixed(1).replace('.', ',')}%`,
+    ].join(';'),
+  );
+
+  return '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
 }

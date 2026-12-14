@@ -24,7 +24,7 @@ interface EntriesViewProps {
   onOpenPaymentModal: (entry: MonthEntry) => void;
   onOpenEditModal: (entry: MonthEntry) => void;
   onOpenNewModal: () => void;
-  onCopyPreviousMonth: () => void;
+  onOpenReplicateModal: () => void;
 }
 
 interface InlineMoneyInputProps {
@@ -93,7 +93,7 @@ export const EntriesView: React.FC<EntriesViewProps> = ({
   onOpenPaymentModal,
   onOpenEditModal,
   onOpenNewModal,
-  onCopyPreviousMonth,
+  onOpenReplicateModal,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -257,9 +257,9 @@ export const EntriesView: React.FC<EntriesViewProps> = ({
                 <Plus size={16} />
                 <span>{isExpense ? 'Nova Despesa / Compra no Crédito' : 'Nova Receita'}</span>
               </button>
-              <button type="button" className="btn btn-sm" onClick={onCopyPreviousMonth}>
+              <button type="button" className="btn btn-sm" onClick={onOpenReplicateModal}>
                 <Copy size={15} />
-                <span>Copiar mês anterior</span>
+                <span>Replicar valores</span>
               </button>
             </div>
             <span style={{ fontSize: '0.84rem', color: 'var(--text-soft)', fontWeight: 600 }}>

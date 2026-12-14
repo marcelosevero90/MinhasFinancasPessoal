@@ -8,6 +8,8 @@ import {
   registerPayment,
   RegisterPaymentInput,
   removePaymentRecord,
+  ReplicateOptions,
+  replicateValues,
   restoreDefaultTemplates,
   saveAppData,
   SaveEntryInput,
@@ -163,6 +165,21 @@ export function useFinanceData() {
     });
   }, [selectedMonth, notify]);
 
+  const replicatePeriod = useCallback(
+    (options: ReplicateOptions) => {
+      setData((prev) => {
+        const { data: nextData, monthsAffected, entriesUpdated } = replicateValues(prev, options);
+        notify(
+          entriesUpdated > 0
+            ? `${entriesUpdated} valor(es) replicado(s) em ${monthsAffected} mês(es)!`
+            : 'Nenhum valor foi alterado (verifique o mês de origem ou a opção de sobrescrever).',
+        );
+        return nextData;
+      });
+    },
+    [notify],
+  );
+
   const restoreDefaults = useCallback(() => {
     setData((prev) => {
       const { data: nextData, addedCount } = restoreDefaultTemplates(prev, selectedMonth);
@@ -230,6 +247,7 @@ export function useFinanceData() {
     saveEntry,
     deleteEntry,
     copyPreviousMonth,
+    replicatePeriod,
     restoreDefaults,
     resetMonthValues,
     importAppData,

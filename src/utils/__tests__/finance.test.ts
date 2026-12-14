@@ -4,13 +4,16 @@ import {
   createInitialAppData,
   exportBackupJSON,
   exportMonthCSV,
+  exportYearCSV,
+  listMonthRange,
   parseBackupJSON,
   quickTogglePaid,
   registerPayment,
   removePaymentRecord,
+  replicateValues,
   saveEntryWithInstallments,
 } from '../../services/storage';
-import { calculateSummary } from '../calculations';
+import { calculateAnnualReport, calculateSummary } from '../calculations';
 import { formatBRL, parseBRL, shiftMonthKey } from '../currency';
 import { generateSuggestions } from '../suggestions';
 
@@ -183,5 +186,89 @@ describe('Motor de sugestões, backup JSON e exportação CSV', () => {
     const csv = exportMonthCSV(data.months[monthKey]!);
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain('Casa;1500,00;500,00;1000,00;Parcial');
+  });
+});
+
+describe('Replicação por período e relatório anual', () => {
+  it('lista faixa de meses e replica valores respeitando sobrescrita e sem duplicar parcelas', () => {
+    expect(listMonthRange('2026-10', '2026-12')).toEqual(['2026-10', '2026-11', '2026-12']);
+    expect(listMonthRange('2026-12', '2026-10')).toEqual([]);
+
+    const sourceMonth = '2026-10';
+    let data = createInitialAppData(sourceMonth);
+    const casa = data.months[sourceMonth]!.entries.find((e) => e.name === 'Casa')!;
+    const quallit = data.months[sourceMonth]!.entries.find((e) => e.name === 'Quallit')!;
+
+    data = saveEntryWithInstallments(data, sourceMonth, { ...casa, amount: 1800, paidAmount: 1800 });
+    data = saveEntryWithInstallments(data, sourceMonth, { ...quallit, amount: 6000 });
+    data = saveEntryWithInstallments(data, sourceMonth, {
+      name: 'Compra Parcelada',
+      type: 'expense',
+      categoryId: 'cartoes',
+      amount: 600,
+      paymentMethod: 'credit_card',
+      creditCardName: 'Nubank',
+      installments: 2,
+      isRecurring: false,
+    });
+
+    // Pré-preenche Casa em 2026-11 com valor diferente para testar overwriteExisting = false
+    data = saveEntryWithInstallments(data, '2026-11', {
+      id: data.months['2026-11']!.entries.find((e) => e.name === 'Casa')!.id,
+      name: 'Casa',
+      type: 'expense',
+      categoryId: 'moradia',
+      amount: 2100,
+      isRecurring: true,
+    });
+
+    const res1 = replicateValues(data, {
+      sourceMonthKey: sourceMonth,
+      targetFromMonth: '2026-11',
+      targetToMonth: '2026-12',
+      scope: 'all',
+      overwriteExisting: false,
+    });
+
+    data = res1.data;
+    expect(res1.monthsAffected).toBe(2);
+    // Em 2026-11 preservou Casa=2100 e copiou Quallit=6000
+    expect(data.months['2026-11']!.entries.find((e) => e.name === 'Casa')!.amount).toBe(2100);
+    expect(data.months['2026-11']!.entries.find((e) => e.name === 'Quallit')!.amount).toBe(6000);
+    // Em 2026-12 copiou Casa=1800 como pendente e não duplicou a parcela de cartão
+    const casaDec = data.months['2026-12']!.entries.find((e) => e.name === 'Casa')!;
+    expect(casaDec.amount).toBe(1800);
+    expect(casaDec.paidAmount).toBe(0);
+    expect(casaDec.status).toBe('pending');
+    expect(data.months['2026-12']!.entries.some((e) => e.name.startsWith('Compra Parcelada'))).toBe(false);
+
+    // Agora testa overwriteExisting = true
+    const res2 = replicateValues(data, {
+      sourceMonthKey: sourceMonth,
+      targetFromMonth: '2026-11',
+      targetToMonth: '2026-11',
+      scope: 'expense',
+      overwriteExisting: true,
+    });
+    expect(res2.data.months['2026-11']!.entries.find((e) => e.name === 'Casa')!.amount).toBe(1800);
+  });
+
+  it('consolida relatório anual de 12 meses e exporta CSV anual', () => {
+    let data = createInitialAppData('2026-01');
+    const quallit = data.months['2026-01']!.entries.find((e) => e.name === 'Quallit')!;
+    const casa = data.months['2026-01']!.entries.find((e) => e.name === 'Casa')!;
+    data = saveEntryWithInstallments(data, '2026-01', { ...quallit, amount: 5000, paidAmount: 5000 });
+    data = saveEntryWithInstallments(data, '2026-01', { ...casa, amount: 1500, paidAmount: 1500 });
+
+    const report = calculateAnnualReport(data, 2026);
+    expect(report.months).toHaveLength(12);
+    expect(report.yearIncome).toBe(5000);
+    expect(report.yearExpense).toBe(1500);
+    expect(report.yearBalance).toBe(3500);
+    expect(report.activeMonthsCount).toBe(1);
+
+    const yearCsv = exportYearCSV(data, 2026);
+    expect(yearCsv.startsWith('\uFEFF')).toBe(true);
+    expect(yearCsv).toContain('Jan/2026;5000,00;5000,00;1500,00;1500,00;0,00;3500,00');
   });
 });
