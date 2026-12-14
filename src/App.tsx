@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { BackupModal } from './components/BackupModal';
+import { CreditCardsView } from './components/CreditCardsView';
 import { DashboardView } from './components/DashboardView';
 import { EntriesView } from './components/EntriesView';
 import { EntryModal } from './components/EntryModal';
@@ -35,6 +36,9 @@ export function App() {
     reloadSeedPlanilha,
     resetMonthValues,
     importAppData,
+    addDailyCardPurchase,
+    removeDailyCardPurchase,
+    setCardBillBase,
     setTheme,
   } = useFinanceData();
 
@@ -126,6 +130,18 @@ export function App() {
               setReplicateDefaultScope('expense');
               setReplicateModalOpen(true);
             }}
+            onOpenCardsTab={() => setActiveTab('cards')}
+          />
+        )}
+
+        {activeTab === 'cards' && (
+          <CreditCardsView
+            monthData={currentMonthData}
+            onAddPurchase={addDailyCardPurchase}
+            onDeletePurchase={removeDailyCardPurchase}
+            onSetBillBase={setCardBillBase}
+            onQuickTogglePaid={toggleEntryStatus}
+            onOpenPaymentModal={(entry) => setPaymentModalEntryId(entry.id)}
           />
         )}
 

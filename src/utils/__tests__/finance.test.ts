@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TEMPLATES } from '../../data/defaultItems';
 import {
+  addCardPurchase,
   createInitialAppData,
+  deleteCardPurchase,
   exportBackupJSON,
   exportMonthCSV,
   exportYearCSV,
@@ -12,6 +14,7 @@ import {
   removePaymentRecord,
   replicateValues,
   saveEntryWithInstallments,
+  updateCardBillBaseAmount,
 } from '../../services/storage';
 import { calculateAnnualReport, calculateSummary } from '../calculations';
 import { formatBRL, parseBRL, shiftMonthKey } from '../currency';
@@ -293,5 +296,58 @@ describe('Replicação por período e relatório anual', () => {
     const yearCsv = exportYearCSV(data, 2026);
     expect(yearCsv.startsWith('\uFEFF')).toBe(true);
     expect(yearCsv).toContain('Jan/2026;5000,00;5000,00;1500,00;1500,00;0,00;3500,00');
+  });
+});
+
+describe('Aba de Cartões — Lançamentos dia a dia somando nas despesas', () => {
+  it('soma gastos à vista (1x) e parcelados (3x) na fatura e no total de despesas sem perder o baseAmount', () => {
+    const monthKey = '2026-12';
+    let data = createInitialAppData(monthKey, true);
+
+    const initialSummary = calculateSummary(data.months[monthKey]!);
+    expect(initialSummary.totalExpense).toBe(18707);
+    const santanderBefore = data.months[monthKey]!.entries.find((e) => e.templateId === 'tpl-santander-cartao')!;
+    expect(santanderBefore.amount).toBe(3173);
+
+    // Lança gasto dia a dia de R$ 150,00 à vista no Santander cartão
+    data = addCardPurchase(data, monthKey, {
+      cardTemplateId: 'tpl-santander-cartao',
+      description: 'Supermercado',
+      date: '2026-12-14',
+      amount: 150,
+      installments: 1,
+      categoryId: 'moradia',
+    });
+
+    const santanderAfter1 = data.months[monthKey]!.entries.find((e) => e.templateId === 'tpl-santander-cartao')!;
+    expect(santanderAfter1.baseAmount).toBe(3173);
+    expect(santanderAfter1.amount).toBe(3323);
+    expect(calculateSummary(data.months[monthKey]!).totalExpense).toBe(18857);
+
+    // Lança compra parcelada de R$ 300,00 em 3x no Nubank (R$ 100/mês em 12/2026, 01/2027, 02/2027)
+    data = addCardPurchase(data, monthKey, {
+      cardTemplateId: 'tpl-nubank',
+      description: 'Farmácia',
+      date: '2026-12-14',
+      amount: 300,
+      installments: 3,
+      categoryId: 'saude',
+    });
+
+    expect(data.months['2026-12']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(100);
+    expect(data.months['2027-01']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(100);
+    expect(data.months['2027-02']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(100);
+    expect(calculateSummary(data.months[monthKey]!).totalExpense).toBe(18957);
+
+    // Ajusta saldo base do Santander para 0 e mantém os R$ 150 do gasto diário
+    data = updateCardBillBaseAmount(data, monthKey, 'tpl-santander-cartao', 0);
+    expect(data.months[monthKey]!.entries.find((e) => e.templateId === 'tpl-santander-cartao')!.amount).toBe(150);
+
+    // Exclui todas as parcelas futuras da Farmácia
+    const farmaciaDec = data.months[monthKey]!.cardPurchases!.find((p) => p.description === 'Farmácia')!;
+    data = deleteCardPurchase(data, monthKey, farmaciaDec.id, true);
+    expect(data.months['2026-12']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(0);
+    expect(data.months['2027-01']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(0);
+    expect(data.months['2027-02']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(0);
   });
 });

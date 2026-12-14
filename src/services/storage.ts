@@ -1,8 +1,9 @@
-import { CATEGORY_MAP } from '../data/categories';
+import { CATEGORY_MAP, CREDIT_CARD_ACCOUNTS } from '../data/categories';
 import { DEFAULT_TEMPLATES } from '../data/defaultItems';
 import { buildSeededMonths } from '../data/seedPlanilha';
 import {
   AppData,
+  CardPurchase,
   EntryType,
   ItemTemplate,
   MonthData,
@@ -77,6 +78,7 @@ export function normalizeEntry(raw: Partial<MonthEntry>): MonthEntry {
     type: raw.type === 'income' ? 'income' : 'expense',
     categoryId: raw.categoryId && CATEGORY_MAP[raw.categoryId] ? raw.categoryId : raw.type === 'income' ? 'extras' : 'familia',
     amount,
+    baseAmount: typeof raw.baseAmount === 'number' && Number.isFinite(raw.baseAmount) ? roundMoney(Math.max(0, raw.baseAmount)) : undefined,
     paidAmount,
     status,
     paymentMethod: raw.paymentMethod,
@@ -783,6 +785,7 @@ export function parseBackupJSON(jsonText: string): AppData {
       months[mKey] = {
         monthKey: mKey,
         entries: mVal.entries.map((e) => normalizeEntry(e)),
+        cardPurchases: Array.isArray(mVal.cardPurchases) ? mVal.cardPurchases : [],
       };
     }
   }
@@ -1034,4 +1037,236 @@ export function exportYearCSV(data: AppData, year: number): string {
   );
 
   return '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
+}
+
+export interface AddCardPurchaseInput {
+  cardTemplateId: string;
+  description: string;
+  date: string;
+  amount: number;
+  installments?: number;
+  startNextMonth?: boolean;
+  categoryId: string;
+  notes?: string;
+}
+
+function recalculateCardBillMonth(
+  month: MonthData,
+  cardTemplateId: string,
+  prevPurchasesTotal: number,
+): MonthData {
+  const purchases = month.cardPurchases ?? [];
+  const nextPurchasesTotal = roundMoney(
+    purchases
+      .filter((p) => p.cardTemplateId === cardTemplateId)
+      .reduce((acc, p) => acc + Math.max(0, p.amount), 0),
+  );
+
+  const cardInfo = CREDIT_CARD_ACCOUNTS.find((c) => c.templateId === cardTemplateId);
+  const existingIdx = month.entries.findIndex((e) => e.templateId === cardTemplateId);
+  const now = new Date().toISOString();
+
+  if (existingIdx === -1) {
+    if (!cardInfo) return month;
+    const newEntry: MonthEntry = {
+      id: createId('entry'),
+      templateId: cardTemplateId,
+      name: cardInfo.name,
+      type: 'expense',
+      categoryId: 'cartoes',
+      amount: nextPurchasesTotal,
+      baseAmount: 0,
+      paidAmount: 0,
+      status: 'pending',
+      isRecurring: true,
+      payments: [],
+      updatedAt: now,
+    };
+    return {
+      ...month,
+      entries: [...month.entries, newEntry],
+    };
+  }
+
+  const target = month.entries[existingIdx]!;
+  const baseAmount =
+    typeof target.baseAmount === 'number'
+      ? roundMoney(Math.max(0, target.baseAmount))
+      : roundMoney(Math.max(0, target.amount - prevPurchasesTotal));
+
+  const newAmount = roundMoney(baseAmount + nextPurchasesTotal);
+  const nextPaid = roundMoney(Math.min(target.paidAmount, newAmount));
+
+  const updatedEntries = month.entries.map((entry, idx) =>
+    idx === existingIdx
+      ? {
+          ...entry,
+          amount: newAmount,
+          baseAmount,
+          paidAmount: nextPaid,
+          status: deriveStatus(newAmount, nextPaid),
+          updatedAt: now,
+        }
+      : entry,
+  );
+
+  return {
+    ...month,
+    entries: updatedEntries,
+  };
+}
+
+export function addCardPurchase(
+  data: AppData,
+  monthKey: string,
+  input: AddCardPurchaseInput,
+): AppData {
+  const totalAmount = roundMoney(Math.max(0, input.amount));
+  if (totalAmount <= 0) return data;
+
+  const cardInfo = CREDIT_CARD_ACCOUNTS.find((c) => c.templateId === input.cardTemplateId);
+  const cardName = cardInfo?.name ?? 'Cartão de Crédito';
+  const installments = Math.max(1, Math.min(24, Math.floor(input.installments ?? 1)));
+  const offset = input.startNextMonth ? 1 : 0;
+  const chunks = splitInstallments(totalAmount, installments);
+  const groupId = installments > 1 ? createId('cardparc') : undefined;
+  const now = new Date().toISOString();
+
+  let nextData = data;
+
+  for (let i = 0; i < installments; i++) {
+    const targetMonthKey = shiftMonthKey(monthKey, i + offset);
+    nextData = ensureMonthExists(nextData, targetMonthKey);
+    const targetMonth = nextData.months[targetMonthKey]!;
+    const currentPurchases = targetMonth.cardPurchases ?? [];
+    const prevPurchasesTotal = roundMoney(
+      currentPurchases
+        .filter((p) => p.cardTemplateId === input.cardTemplateId)
+        .reduce((acc, p) => acc + Math.max(0, p.amount), 0),
+    );
+
+    const newPurchase: CardPurchase = {
+      id: createId('cpay'),
+      cardTemplateId: input.cardTemplateId,
+      cardName,
+      description: input.description.trim(),
+      date: input.date || getTodayISO(),
+      amount: chunks[i]!,
+      totalAmount: installments > 1 ? totalAmount : undefined,
+      installmentNumber: installments > 1 ? i + 1 : undefined,
+      installments: installments > 1 ? installments : undefined,
+      installmentGroupId: groupId,
+      categoryId: input.categoryId,
+      notes: input.notes?.trim() || undefined,
+      createdAt: now,
+    };
+
+    const withPurchase: MonthData = {
+      ...targetMonth,
+      cardPurchases: [newPurchase, ...currentPurchases],
+    };
+
+    nextData = {
+      ...nextData,
+      months: {
+        ...nextData.months,
+        [targetMonthKey]: recalculateCardBillMonth(withPurchase, input.cardTemplateId, prevPurchasesTotal),
+      },
+    };
+  }
+
+  return nextData;
+}
+
+export function deleteCardPurchase(
+  data: AppData,
+  monthKey: string,
+  purchaseId: string,
+  deleteFutureInstallments: boolean = false,
+): AppData {
+  const month = data.months[monthKey];
+  if (!month || !month.cardPurchases) return data;
+
+  const target = month.cardPurchases.find((p) => p.id === purchaseId);
+  if (!target) return data;
+
+  let nextMonths = { ...data.months };
+
+  if (deleteFutureInstallments && target.installmentGroupId) {
+    for (const [mKey, mData] of Object.entries(nextMonths)) {
+      if (mKey < monthKey || !mData.cardPurchases) continue;
+      const prevPurchasesTotal = roundMoney(
+        mData.cardPurchases
+          .filter((p) => p.cardTemplateId === target.cardTemplateId)
+          .reduce((acc, p) => acc + Math.max(0, p.amount), 0),
+      );
+      const filtered = mData.cardPurchases.filter(
+        (p) => p.installmentGroupId !== target.installmentGroupId,
+      );
+      if (filtered.length !== mData.cardPurchases.length) {
+        nextMonths[mKey] = recalculateCardBillMonth(
+          { ...mData, cardPurchases: filtered },
+          target.cardTemplateId,
+          prevPurchasesTotal,
+        );
+      }
+    }
+  } else {
+    const prevPurchasesTotal = roundMoney(
+      month.cardPurchases
+        .filter((p) => p.cardTemplateId === target.cardTemplateId)
+        .reduce((acc, p) => acc + Math.max(0, p.amount), 0),
+    );
+    const filtered = month.cardPurchases.filter((p) => p.id !== purchaseId);
+    nextMonths[monthKey] = recalculateCardBillMonth(
+      { ...month, cardPurchases: filtered },
+      target.cardTemplateId,
+      prevPurchasesTotal,
+    );
+  }
+
+  return {
+    ...data,
+    months: nextMonths,
+  };
+}
+
+export function updateCardBillBaseAmount(
+  data: AppData,
+  monthKey: string,
+  cardTemplateId: string,
+  newBaseAmount: number,
+): AppData {
+  const ensured = ensureMonthExists(data, monthKey);
+  const month = ensured.months[monthKey]!;
+  const safeBase = roundMoney(Math.max(0, newBaseAmount));
+  const purchasesTotal = roundMoney(
+    (month.cardPurchases ?? [])
+      .filter((p) => p.cardTemplateId === cardTemplateId)
+      .reduce((acc, p) => acc + Math.max(0, p.amount), 0),
+  );
+  const newAmount = roundMoney(safeBase + purchasesTotal);
+  const now = new Date().toISOString();
+
+  return {
+    ...ensured,
+    months: {
+      ...ensured.months,
+      [monthKey]: {
+        ...month,
+        entries: month.entries.map((entry) => {
+          if (entry.templateId !== cardTemplateId) return entry;
+          const nextPaid = roundMoney(Math.min(entry.paidAmount, newAmount));
+          return {
+            ...entry,
+            baseAmount: safeBase,
+            amount: newAmount,
+            paidAmount: nextPaid,
+            status: deriveStatus(newAmount, nextPaid),
+            updatedAt: now,
+          };
+        }),
+      },
+    },
+  };
 }

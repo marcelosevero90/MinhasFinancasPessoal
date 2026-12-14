@@ -1,7 +1,7 @@
 import React from 'react';
-import { ArrowDownCircle, ArrowUpCircle, BarChart3, LayoutDashboard, Lightbulb } from 'lucide-react';
+import { ArrowDownCircle, ArrowUpCircle, BarChart3, CreditCard, LayoutDashboard, Lightbulb } from 'lucide-react';
 
-export type TabKey = 'dashboard' | 'expenses' | 'incomes' | 'report' | 'suggestions';
+export type TabKey = 'dashboard' | 'expenses' | 'cards' | 'incomes' | 'report' | 'suggestions';
 
 interface NavigationProps {
   activeTab: TabKey;
@@ -13,6 +13,7 @@ interface NavigationProps {
 const NAV_ITEMS: Array<{ key: TabKey; label: string; icon: React.ComponentType<{ size?: number }> }> = [
   { key: 'dashboard', label: 'Resumo', icon: LayoutDashboard },
   { key: 'expenses', label: 'Despesas', icon: ArrowDownCircle },
+  { key: 'cards', label: 'Cartões', icon: CreditCard },
   { key: 'incomes', label: 'Receitas', icon: ArrowUpCircle },
   { key: 'report', label: 'Relatório', icon: BarChart3 },
   { key: 'suggestions', label: 'Sugestões', icon: Lightbulb },

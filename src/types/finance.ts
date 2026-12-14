@@ -33,6 +33,22 @@ export interface ItemTemplate {
   isRecurring: boolean;
 }
 
+export interface CardPurchase {
+  id: string;
+  cardTemplateId: string;
+  cardName: string;
+  description: string;
+  date: string;
+  amount: number;
+  totalAmount?: number;
+  installmentNumber?: number;
+  installments?: number;
+  installmentGroupId?: string;
+  categoryId: string;
+  notes?: string;
+  createdAt: string;
+}
+
 export interface MonthEntry {
   id: string;
   templateId?: string;
@@ -40,6 +56,7 @@ export interface MonthEntry {
   type: EntryType;
   categoryId: string;
   amount: number;
+  baseAmount?: number;
   paidAmount: number;
   status: EntryStatus;
   paymentMethod?: PaymentMethod;
@@ -58,6 +75,7 @@ export interface MonthEntry {
 export interface MonthData {
   monthKey: string;
   entries: MonthEntry[];
+  cardPurchases?: CardPurchase[];
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark';

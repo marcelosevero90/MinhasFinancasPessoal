@@ -1,4 +1,4 @@
-import { Category, PaymentMethod } from '../types/finance';
+import { Category, MonthEntry, PaymentMethod } from '../types/finance';
 
 export const EXPENSE_CATEGORIES: Category[] = [
   { id: 'moradia', name: 'Moradia & Contas', type: 'expense', color: '#3b82f6', icon: 'home', group: 'essential' },
@@ -40,3 +40,24 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   boleto: 'Boleto',
   credit_card: 'Cartão de Crédito',
 };
+
+export interface CreditCardAccount {
+  templateId: string;
+  name: string;
+  shortName: string;
+  color: string;
+}
+
+export const CREDIT_CARD_ACCOUNTS: CreditCardAccount[] = [
+  { templateId: 'tpl-santander-cartao', name: 'Santander cartão', shortName: 'Santander', color: '#dc2626' },
+  { templateId: 'tpl-bb-cartao', name: 'BB cartão', shortName: 'BB', color: '#eab308' },
+  { templateId: 'tpl-sicredi-cartao', name: 'Sicredi cartão', shortName: 'Sicredi', color: '#16a34a' },
+  { templateId: 'tpl-nubank', name: 'Nubank', shortName: 'Nubank', color: '#8b5cf6' },
+  { templateId: 'tpl-nubank-mae', name: 'Nubank mãe', shortName: 'Nubank mãe', color: '#a855f7' },
+];
+
+export const CARD_BILL_TEMPLATE_IDS = new Set(CREDIT_CARD_ACCOUNTS.map((c) => c.templateId));
+
+export function isCardBillEntry(entry: Pick<MonthEntry, 'templateId'>): boolean {
+  return Boolean(entry.templateId && CARD_BILL_TEMPLATE_IDS.has(entry.templateId));
+}

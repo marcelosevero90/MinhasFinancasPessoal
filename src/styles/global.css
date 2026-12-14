@@ -1194,6 +1194,72 @@ dialog::backdrop {
   color: var(--text-muted);
 }
 
+/* Aba Cartões de Crédito */
+.cards-link-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  border-inline-start: 4px solid var(--credit);
+}
+
+.card-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.55rem;
+}
+
+.credit-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.65rem;
+}
+
+.card-bill-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.card-bill-box-active {
+  border-color: var(--credit);
+  box-shadow: 0 0 0 2px var(--credit-soft);
+}
+
+.card-filter-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  color: var(--text);
+  text-align: left;
+}
+
+.card-purchase-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.card-purchase-row:last-child {
+  border-bottom: 0;
+}
+
 /* Responsivo Mobile Compacto */
 @media (max-width: 767px) {
   .desktop-nav {
@@ -1372,7 +1438,7 @@ dialog::backdrop {
     inset-inline: 0;
     z-index: 30;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     background: var(--surface);
     border-top: 1px solid var(--border);
     padding-bottom: env(safe-area-inset-bottom);
@@ -1385,15 +1451,15 @@ dialog::backdrop {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.12rem;
+    gap: 0.1rem;
     min-height: 52px;
     border: 0;
     background: transparent;
     color: var(--text-soft);
-    font-size: 0.68rem;
+    font-size: 0.62rem;
     font-weight: 600;
     cursor: pointer;
-    padding: 0.25rem 0.15rem;
+    padding: 0.2rem 0.1rem;
   }
 
   .mobile-nav-btn[aria-current='page'] {
@@ -1403,7 +1469,7 @@ dialog::backdrop {
   .mobile-nav-badge {
     position: absolute;
     top: 4px;
-    right: calc(50% - 19px);
+    right: calc(50% - 17px);
     min-width: 16px;
     height: 16px;
     padding-inline: 4px;
@@ -1422,6 +1488,16 @@ dialog::backdrop {
     font-size: 0.8rem;
   }
 
+  .card-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .credit-cards-grid {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+
   .toast-status {
     bottom: calc(4.4rem + env(safe-area-inset-bottom));
     inset-inline: 0.75rem;
@@ -1435,6 +1511,16 @@ dialog::backdrop {
   .desktop-nav,
   .mobile-bottom-nav,
   .no-print,
+  .card-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .credit-cards-grid {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+
   .toast-status {
     display: none !important;
   }

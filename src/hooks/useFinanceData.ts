@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  addCardPurchase,
+  AddCardPurchaseInput,
   copyFromPreviousMonth,
   createInitialAppData,
+  deleteCardPurchase,
   deleteEntryFromMonth,
   ensureMonthExists,
   loadAppData,
@@ -15,6 +18,7 @@ import {
   saveAppData,
   SaveEntryInput,
   saveEntryWithInstallments,
+  updateCardBillBaseAmount,
 } from '../services/storage';
 import { AppData, ThemePreference } from '../types/finance';
 import { calculateSummary, deriveStatus } from '../utils/calculations';
@@ -206,12 +210,14 @@ export function useFinanceData() {
             entries: month.entries.map((e) => ({
               ...e,
               amount: 0,
+              baseAmount: undefined,
               paidAmount: 0,
               status: 'pending' as const,
               payments: [],
               paidAt: undefined,
               updatedAt: new Date().toISOString(),
             })),
+            cardPurchases: [],
           },
         },
       };
@@ -239,6 +245,31 @@ export function useFinanceData() {
     notify('Valores originais da planilha recarregados (2026–2027)!');
   }, [selectedMonth, notify]);
 
+  const addDailyCardPurchase = useCallback(
+    (input: AddCardPurchaseInput) => {
+      setData((prev) => addCardPurchase(prev, selectedMonth, input));
+      const parcelas = input.installments && input.installments > 1 ? ` (${input.installments}x)` : '';
+      notify(`Gasto "${input.description}"${parcelas} somado na fatura e nas despesas!`);
+    },
+    [selectedMonth, notify],
+  );
+
+  const removeDailyCardPurchase = useCallback(
+    (purchaseId: string, deleteFutureInstallments: boolean = false) => {
+      setData((prev) => deleteCardPurchase(prev, selectedMonth, purchaseId, deleteFutureInstallments));
+      notify('Gasto removido e fatura recalculada.');
+    },
+    [selectedMonth, notify],
+  );
+
+  const setCardBillBase = useCallback(
+    (cardTemplateId: string, baseAmount: number) => {
+      setData((prev) => updateCardBillBaseAmount(prev, selectedMonth, cardTemplateId, baseAmount));
+      notify('Saldo base da fatura atualizado.');
+    },
+    [selectedMonth, notify],
+  );
+
   const setTheme = useCallback((theme: ThemePreference) => {
     setData((prev) => ({ ...prev, theme }));
   }, []);
@@ -264,6 +295,9 @@ export function useFinanceData() {
     reloadSeedPlanilha,
     resetMonthValues,
     importAppData,
+    addDailyCardPurchase,
+    removeDailyCardPurchase,
+    setCardBillBase,
     setTheme,
   };
 }

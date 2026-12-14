@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
   Check,
   Copy,
   CreditCard,
@@ -8,7 +9,7 @@ import {
   Receipt,
   Search,
 } from 'lucide-react';
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, PAYMENT_METHOD_LABELS } from '../data/categories';
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, isCardBillEntry, PAYMENT_METHOD_LABELS } from '../data/categories';
 import { EntryType, FinancialSummary, MonthData, MonthEntry } from '../types/finance';
 import { getEffectivePaidAmount, getRemainingAmount } from '../utils/calculations';
 import { formatBRL, formatInputCurrency, parseBRL } from '../utils/currency';
@@ -25,6 +26,7 @@ interface EntriesViewProps {
   onOpenEditModal: (entry: MonthEntry) => void;
   onOpenNewModal: () => void;
   onOpenReplicateModal: () => void;
+  onOpenCardsTab?: () => void;
 }
 
 interface InlineMoneyInputProps {
@@ -94,6 +96,7 @@ export const EntriesView: React.FC<EntriesViewProps> = ({
   onOpenEditModal,
   onOpenNewModal,
   onOpenReplicateModal,
+  onOpenCardsTab,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -103,9 +106,22 @@ export const EntriesView: React.FC<EntriesViewProps> = ({
   const categories = isExpense ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
 
   const entriesOfType = useMemo(
-    () => monthData.entries.filter((e) => e.type === type),
+    () =>
+      monthData.entries.filter((e) => {
+        if (e.type !== type) return false;
+        if (type === 'expense' && isCardBillEntry(e)) return false;
+        return true;
+      }),
     [monthData.entries, type],
   );
+
+  const cardBillsSummary = useMemo(() => {
+    if (!isExpense) return null;
+    const bills = monthData.entries.filter((e) => e.type === 'expense' && isCardBillEntry(e));
+    const total = bills.reduce((acc, e) => acc + e.amount, 0);
+    const paid = bills.reduce((acc, e) => acc + getEffectivePaidAmount(e), 0);
+    return { count: bills.length, total, paid };
+  }, [isExpense, monthData.entries]);
 
   const filteredEntries = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -268,6 +284,28 @@ export const EntriesView: React.FC<EntriesViewProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Card resumo de faturas de cartão (separadas na aba Cartões) */}
+      {isExpense && cardBillsSummary && onOpenCardsTab && (
+        <section className="card cards-link-banner">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
+            <CreditCard size={18} className="text-credit" style={{ flexShrink: 0 }} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                Faturas de Cartão ({cardBillsSummary.count}):{' '}
+                <span className="text-credit">{formatBRL(cardBillsSummary.total)}</span>
+              </div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-soft)' }}>
+                Já somadas no Total acima • Pago: {formatBRL(cardBillsSummary.paid)}
+              </div>
+            </div>
+          </div>
+          <button type="button" className="btn btn-sm btn-soft-primary" onClick={onOpenCardsTab}>
+            <span>Abrir Cartões</span>
+            <ArrowRight size={14} />
+          </button>
+        </section>
+      )}
 
       {/* Lista agrupada por categoria */}
       <div className="entries-container">
