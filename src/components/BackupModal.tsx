@@ -14,6 +14,7 @@ interface BackupModalProps {
   onCopyPreviousMonth: () => void;
   onOpenReplicateModal: () => void;
   onRestoreDefaults: () => void;
+  onReloadSeedPlanilha: () => void;
   onResetMonth: () => void;
   onNotify: (msg: string) => void;
 }
@@ -39,12 +40,14 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   onCopyPreviousMonth,
   onOpenReplicateModal,
   onRestoreDefaults,
+  onReloadSeedPlanilha,
   onResetMonth,
   onNotify,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmReloadSeed, setConfirmReloadSeed] = useState(false);
 
   const handleExportJSON = () => {
     const content = exportBackupJSON(appData);
@@ -159,6 +162,46 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             <RotateCcw size={17} />
             <span>Restaurar itens padrão da planilha</span>
           </button>
+
+          {!confirmReloadSeed ? (
+            <button type="button" className="btn" onClick={() => setConfirmReloadSeed(true)}>
+              <RotateCcw size={17} />
+              <span>Recarregar valores iniciais da planilha (2026–2027)</span>
+            </button>
+          ) : (
+            <div
+              style={{
+                background: 'var(--warning-soft)',
+                padding: '0.8rem',
+                borderRadius: 'var(--radius-sm)',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem',
+              }}
+            >
+              <span className="text-warning" style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                Substituir lançamentos atuais pelos valores originais da planilha?
+              </span>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button type="button" className="btn btn-sm" onClick={() => setConfirmReloadSeed(false)}>
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => {
+                    onReloadSeedPlanilha();
+                    setConfirmReloadSeed(false);
+                    onClose();
+                  }}
+                >
+                  Recarregar
+                </button>
+              </div>
+            </div>
+          )}
 
           {!confirmReset ? (
             <button type="button" className="btn btn-soft-danger" onClick={() => setConfirmReset(true)}>

@@ -32,6 +32,7 @@ export function App() {
     copyPreviousMonth,
     replicatePeriod,
     restoreDefaults,
+    reloadSeedPlanilha,
     resetMonthValues,
     importAppData,
     setTheme,
@@ -191,6 +192,7 @@ export function App() {
           setReplicateModalOpen(true);
         }}
         onRestoreDefaults={restoreDefaults}
+        onReloadSeedPlanilha={reloadSeedPlanilha}
         onResetMonth={resetMonthValues}
         onNotify={notify}
       />

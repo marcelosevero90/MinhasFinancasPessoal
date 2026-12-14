@@ -1,5 +1,6 @@
 import { CATEGORY_MAP } from '../data/categories';
 import { DEFAULT_TEMPLATES } from '../data/defaultItems';
+import { buildSeededMonths } from '../data/seedPlanilha';
 import {
   AppData,
   EntryType,
@@ -13,7 +14,7 @@ import {
 import { calculateAnnualReport, deriveStatus, getEffectivePaidAmount } from '../utils/calculations';
 import { getCurrentMonthKey, getTodayISO, roundMoney, shiftMonthKey } from '../utils/currency';
 
-export const STORAGE_KEY = 'minhas_financas_v1';
+export const STORAGE_KEY = 'minhas_financas_v2';
 
 function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -38,17 +39,22 @@ export function createEntryFromTemplate(template: ItemTemplate): MonthEntry {
   };
 }
 
-export function createInitialAppData(monthKey: string = getCurrentMonthKey()): AppData {
+export function createInitialAppData(
+  monthKey: string = getCurrentMonthKey(),
+  withSeed: boolean = true,
+): AppData {
   const templates = DEFAULT_TEMPLATES.map((t) => ({ ...t }));
+  const months = withSeed ? buildSeededMonths(templates, createEntryFromTemplate) : {};
+  if (!months[monthKey]) {
+    months[monthKey] = {
+      monthKey,
+      entries: templates.map(createEntryFromTemplate),
+    };
+  }
   return {
     version: 1,
     templates,
-    months: {
-      [monthKey]: {
-        monthKey,
-        entries: templates.map(createEntryFromTemplate),
-      },
-    },
+    months,
     theme: 'system',
   };
 }

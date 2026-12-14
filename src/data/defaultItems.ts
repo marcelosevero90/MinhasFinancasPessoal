@@ -21,12 +21,13 @@ export const DEFAULT_TEMPLATES: ItemTemplate[] = [
   { id: 'tpl-limite-santander', name: 'Limite Santander', type: 'expense', categoryId: 'cartoes', isRecurring: true },
   { id: 'tpl-limites', name: 'Limites', type: 'expense', categoryId: 'cartoes', isRecurring: true },
 
-  // Empréstimos & Juros (6)
+  // Empréstimos & Juros (7)
   { id: 'tpl-sicredi-emprestimo', name: 'Sicredi empréstimo', type: 'expense', categoryId: 'emprestimos', isRecurring: true },
   { id: 'tpl-itau-emprestimo-1', name: 'Itaú Empréstimo 1', type: 'expense', categoryId: 'emprestimos', isRecurring: true },
   { id: 'tpl-itau-emprestimo-2', name: 'Itaú Empréstimo 2', type: 'expense', categoryId: 'emprestimos', isRecurring: true },
   { id: 'tpl-itau-emprestimo-apto', name: 'Itaú Empréstimo Apartamento', type: 'expense', categoryId: 'emprestimos', isRecurring: true },
   { id: 'tpl-emprestimo-empresa', name: 'Empréstimo empresa', type: 'expense', categoryId: 'emprestimos', isRecurring: true },
+  { id: 'tpl-emprestimo-empresa-2', name: 'Empréstimo empresa 2', type: 'expense', categoryId: 'emprestimos', isRecurring: true },
   { id: 'tpl-juro-itau', name: 'Juro Itaú', type: 'expense', categoryId: 'emprestimos', isRecurring: true },
 
   // Transporte & Carro (4)

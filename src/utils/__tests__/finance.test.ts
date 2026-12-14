@@ -18,14 +18,37 @@ import { formatBRL, parseBRL, shiftMonthKey } from '../currency';
 import { generateSuggestions } from '../suggestions';
 
 describe('Itens padrão da planilha', () => {
-  it('contém 46 despesas únicas e 9 receitas únicas sem IDs repetidos', () => {
+  it('contém 47 despesas únicas e 9 receitas únicas sem IDs repetidos', () => {
     const expenses = DEFAULT_TEMPLATES.filter((t) => t.type === 'expense');
     const incomes = DEFAULT_TEMPLATES.filter((t) => t.type === 'income');
     const ids = new Set(DEFAULT_TEMPLATES.map((t) => t.id));
 
-    expect(expenses).toHaveLength(46);
+    expect(expenses).toHaveLength(47);
     expect(incomes).toHaveLength(9);
     expect(ids.size).toBe(DEFAULT_TEMPLATES.length);
+  });
+
+  it('carrega os lançamentos iniciais da planilha com somas exatas de receitas e despesas', () => {
+    const data = createInitialAppData('2026-12', true);
+
+    const sum2612 = calculateSummary(data.months['2026-12']!);
+    expect(sum2612.totalIncome).toBe(18340);
+    expect(sum2612.totalExpense).toBe(18707);
+    expect(sum2612.balance).toBe(-367);
+
+    const sum2701 = calculateSummary(data.months['2027-01']!);
+    expect(sum2701.totalIncome).toBe(17715);
+    expect(sum2701.totalExpense).toBe(17297);
+    expect(sum2701.balance).toBe(418);
+
+    const sum2702 = calculateSummary(data.months['2027-02']!);
+    expect(sum2702.totalIncome).toBe(15215);
+    expect(sum2702.totalExpense).toBe(12366);
+
+    const sum2712 = calculateSummary(data.months['2027-12']!);
+    expect(sum2712.totalIncome).toBe(15000);
+    expect(sum2712.totalExpense).toBe(11200);
+    expect(sum2712.balance).toBe(3800);
   });
 });
 
@@ -49,7 +72,7 @@ describe('Formatação e parsing de moeda BRL', () => {
 describe('Baixas de pagamentos, contabilização e cartão de crédito', () => {
   it('contabiliza baixas parciais, totais e estornos corretamente', () => {
     const monthKey = '2026-12';
-    let data = createInitialAppData(monthKey);
+    let data = createInitialAppData(monthKey, false);
 
     const casaEntry = data.months[monthKey]!.entries.find((e) => e.name === 'Casa')!;
     const quallitEntry = data.months[monthKey]!.entries.find((e) => e.name === 'Quallit')!;
@@ -119,7 +142,7 @@ describe('Baixas de pagamentos, contabilização e cartão de crédito', () => {
 
   it('lança despesa parcelada no cartão de crédito gerando parcelas nos próximos meses', () => {
     const startMonth = '2026-12';
-    let data = createInitialAppData(startMonth);
+    let data = createInitialAppData(startMonth, false);
 
     data = saveEntryWithInstallments(data, startMonth, {
       name: 'Compra Notebook',
@@ -153,7 +176,7 @@ describe('Baixas de pagamentos, contabilização e cartão de crédito', () => {
 describe('Motor de sugestões, backup JSON e exportação CSV', () => {
   it('gera alertas para déficit, juros/limites e empréstimos acima de 30%', () => {
     const monthKey = '2026-12';
-    let data = createInitialAppData(monthKey);
+    let data = createInitialAppData(monthKey, false);
     const entries = data.months[monthKey]!.entries;
 
     const quallit = entries.find((e) => e.name === 'Quallit')!;
@@ -175,7 +198,7 @@ describe('Motor de sugestões, backup JSON e exportação CSV', () => {
 
   it('exporta e reimporta backup JSON e gera CSV com BOM', () => {
     const monthKey = '2026-12';
-    let data = createInitialAppData(monthKey);
+    let data = createInitialAppData(monthKey, false);
     const casa = data.months[monthKey]!.entries.find((e) => e.name === 'Casa')!;
     data = saveEntryWithInstallments(data, monthKey, { ...casa, amount: 1500, paidAmount: 500 });
 
@@ -195,7 +218,7 @@ describe('Replicação por período e relatório anual', () => {
     expect(listMonthRange('2026-12', '2026-10')).toEqual([]);
 
     const sourceMonth = '2026-10';
-    let data = createInitialAppData(sourceMonth);
+    let data = createInitialAppData(sourceMonth, false);
     const casa = data.months[sourceMonth]!.entries.find((e) => e.name === 'Casa')!;
     const quallit = data.months[sourceMonth]!.entries.find((e) => e.name === 'Quallit')!;
 
@@ -254,7 +277,7 @@ describe('Replicação por período e relatório anual', () => {
   });
 
   it('consolida relatório anual de 12 meses e exporta CSV anual', () => {
-    let data = createInitialAppData('2026-01');
+    let data = createInitialAppData('2026-01', false);
     const quallit = data.months['2026-01']!.entries.find((e) => e.name === 'Quallit')!;
     const casa = data.months['2026-01']!.entries.find((e) => e.name === 'Casa')!;
     data = saveEntryWithInstallments(data, '2026-01', { ...quallit, amount: 5000, paidAmount: 5000 });

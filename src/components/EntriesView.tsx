@@ -319,7 +319,7 @@ export const EntriesView: React.FC<EntriesViewProps> = ({
                             : 'Clique para dar baixa total (100%)'
                         }
                       >
-                        <Check size={18} />
+                        <Check size={15} />
                       </button>
 
                       <div className="entry-info">
@@ -365,10 +365,11 @@ export const EntriesView: React.FC<EntriesViewProps> = ({
                           type="button"
                           className="btn btn-sm btn-soft-primary"
                           onClick={() => onOpenPaymentModal(entry)}
+                          aria-label={isExpense ? `Dar baixa em ${entry.name}` : `Registrar recebimento de ${entry.name}`}
                           title={isExpense ? 'Dar baixa parcial/total ou pagar no crédito' : 'Registrar recebimento'}
                         >
                           <Receipt size={15} />
-                          <span>{isExpense ? 'Dar baixa' : 'Receber'}</span>
+                          <span className="hide-mobile">{isExpense ? 'Dar baixa' : 'Receber'}</span>
                         </button>
                         <button
                           type="button"

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   copyFromPreviousMonth,
+  createInitialAppData,
   deleteEntryFromMonth,
   ensureMonthExists,
   loadAppData,
@@ -227,6 +228,17 @@ export function useFinanceData() {
     [selectedMonth, notify],
   );
 
+  const reloadSeedPlanilha = useCallback(() => {
+    setData((prev) => {
+      const fresh = createInitialAppData(selectedMonth, true);
+      return {
+        ...fresh,
+        theme: prev.theme,
+      };
+    });
+    notify('Valores originais da planilha recarregados (2026–2027)!');
+  }, [selectedMonth, notify]);
+
   const setTheme = useCallback((theme: ThemePreference) => {
     setData((prev) => ({ ...prev, theme }));
   }, []);
@@ -249,6 +261,7 @@ export function useFinanceData() {
     copyPreviousMonth,
     replicatePeriod,
     restoreDefaults,
+    reloadSeedPlanilha,
     resetMonthValues,
     importAppData,
     setTheme,
