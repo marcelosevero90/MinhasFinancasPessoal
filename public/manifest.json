@@ -1,0 +1,18 @@
+{
+  "name": "Minhas Finanças Pessoal",
+  "short_name": "Finanças",
+  "description": "Controle pessoal de despesas, receitas e sugestões financeiras.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

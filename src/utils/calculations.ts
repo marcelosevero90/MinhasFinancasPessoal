@@ -1,0 +1,256 @@
+import { ALL_CATEGORIES, CATEGORY_MAP } from '../data/categories';
+import {
+  CategorySummary,
+  CreditCardSummary,
+  EntryStatus,
+  FinancialSummary,
+  MonthData,
+  MonthEntry,
+} from '../types/finance';
+import { roundMoney } from './currency';
+
+export function deriveStatus(amount: number, paidAmount: number): EntryStatus {
+  const safeAmount = roundMoney(amount);
+  const safePaid = roundMoney(paidAmount);
+  if (safeAmount > 0 && safePaid >= safeAmount) return 'paid';
+  if (safePaid > 0) return 'partial';
+  return 'pending';
+}
+
+export function getEffectivePaidAmount(entry: MonthEntry): number {
+  if (typeof entry.paidAmount === 'number' && Number.isFinite(entry.paidAmount)) {
+    return roundMoney(Math.min(Math.max(0, entry.paidAmount), Math.max(0, entry.amount)));
+  }
+  if (entry.status === 'paid') {
+    return roundMoney(Math.max(0, entry.amount));
+  }
+  return 0;
+}
+
+export function getRemainingAmount(entry: MonthEntry): number {
+  return roundMoney(Math.max(0, entry.amount - getEffectivePaidAmount(entry)));
+}
+
+export function calculateSummary(
+  monthData: MonthData,
+  previousMonth?: MonthData,
+): FinancialSummary {
+  let totalIncome = 0;
+  let receivedIncome = 0;
+  let totalExpense = 0;
+  let paidExpense = 0;
+  let creditCardTotal = 0;
+  let installmentsCount = 0;
+
+  let essentialTotal = 0;
+  let debtTotal = 0;
+  let lifestyleTotal = 0;
+
+  const categoryTotals: Record<string, { total: number; paid: number; count: number }> = {};
+  const cardTotals: Record<string, { total: number; paid: number; count: number }> = {};
+
+  for (const entry of monthData.entries) {
+    const amount = roundMoney(Math.max(0, entry.amount));
+    const paid = getEffectivePaidAmount(entry);
+
+    if (entry.type === 'income') {
+      totalIncome = roundMoney(totalIncome + amount);
+      receivedIncome = roundMoney(receivedIncome + paid);
+    } else {
+      totalExpense = roundMoney(totalExpense + amount);
+      paidExpense = roundMoney(paidExpense + paid);
+
+      if (amount > 0) {
+        const existing = categoryTotals[entry.categoryId] ?? { total: 0, paid: 0, count: 0 };
+        existing.total = roundMoney(existing.total + amount);
+        existing.paid = roundMoney(existing.paid + paid);
+        existing.count += 1;
+        categoryTotals[entry.categoryId] = existing;
+
+        const category = CATEGORY_MAP[entry.categoryId];
+        if (category?.group === 'debt') {
+          debtTotal = roundMoney(debtTotal + amount);
+        } else if (category?.group === 'lifestyle') {
+          lifestyleTotal = roundMoney(lifestyleTotal + amount);
+        } else {
+          essentialTotal = roundMoney(essentialTotal + amount);
+        }
+
+        if (entry.paymentMethod === 'credit_card') {
+          creditCardTotal = roundMoney(creditCardTotal + amount);
+          const cardName = entry.creditCardName?.trim() || 'Cartão não informado';
+          const cardAcc = cardTotals[cardName] ?? { total: 0, paid: 0, count: 0 };
+          cardAcc.total = roundMoney(cardAcc.total + amount);
+          cardAcc.paid = roundMoney(cardAcc.paid + paid);
+          cardAcc.count += 1;
+          cardTotals[cardName] = cardAcc;
+        }
+      }
+
+      if ((entry.installments ?? 0) > 1 && amount > 0) {
+        installmentsCount += 1;
+      }
+    }
+  }
+
+  const pendingIncome = roundMoney(Math.max(0, totalIncome - receivedIncome));
+  const pendingExpense = roundMoney(Math.max(0, totalExpense - paidExpense));
+  const receivedPercent = totalIncome > 0 ? Math.min(100, Math.round((receivedIncome / totalIncome) * 100)) : 0;
+  const paidPercent = totalExpense > 0 ? Math.min(100, Math.round((paidExpense / totalExpense) * 100)) : 0;
+
+  const balance = roundMoney(totalIncome - totalExpense);
+  const realizedBalance = roundMoney(receivedIncome - paidExpense);
+  const savingsRate = totalIncome > 0 ? roundMoney(((totalIncome - totalExpense) / totalIncome) * 100) : 0;
+  const incomeCommitment = totalIncome > 0 ? roundMoney((totalExpense / totalIncome) * 100) : 0;
+
+  const byCategory: CategorySummary[] = ALL_CATEGORIES
+    .filter((cat) => cat.type === 'expense' && (categoryTotals[cat.id]?.total ?? 0) > 0)
+    .map((cat) => {
+      const stats = categoryTotals[cat.id]!;
+      return {
+        categoryId: cat.id,
+        name: cat.name,
+        color: cat.color,
+        total: stats.total,
+        paid: stats.paid,
+        percentOfExpense: totalExpense > 0 ? roundMoney((stats.total / totalExpense) * 100) : 0,
+        percentOfIncome: totalIncome > 0 ? roundMoney((stats.total / totalIncome) * 100) : 0,
+        count: stats.count,
+      };
+    })
+    .sort((a, b) => b.total - a.total);
+
+  const creditCardByCard: CreditCardSummary[] = Object.entries(cardTotals)
+    .map(([cardName, stats]) => ({
+      cardName,
+      total: stats.total,
+      paid: stats.paid,
+      count: stats.count,
+    }))
+    .sort((a, b) => b.total - a.total);
+
+  const topExpenses = monthData.entries
+    .filter((entry) => entry.type === 'expense' && entry.amount > 0)
+    .slice()
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 5);
+
+  const denominator = totalIncome > 0 ? totalIncome : totalExpense;
+  const rule503020 = {
+    essentialPercent: denominator > 0 ? Math.round((essentialTotal / denominator) * 100) : 0,
+    debtPercent: denominator > 0 ? Math.round((debtTotal / denominator) * 100) : 0,
+    lifestylePercent: denominator > 0 ? Math.round((lifestyleTotal / denominator) * 100) : 0,
+    essentialTotal,
+    debtTotal,
+    lifestyleTotal,
+  };
+
+  let expenseDiffPercent: number | null = null;
+  let topIncreaseItem: { name: string; diff: number } | null = null;
+
+  if (previousMonth) {
+    const prevExpense = previousMonth.entries
+      .filter((e) => e.type === 'expense')
+      .reduce((acc, e) => acc + Math.max(0, e.amount), 0);
+
+    if (prevExpense > 0 && totalExpense > 0) {
+      expenseDiffPercent = roundMoney(((totalExpense - prevExpense) / prevExpense) * 100);
+
+      const prevByName = new Map<string, number>();
+      for (const prev of previousMonth.entries) {
+        if (prev.type === 'expense') {
+          prevByName.set(prev.name.toLowerCase(), (prevByName.get(prev.name.toLowerCase()) ?? 0) + prev.amount);
+        }
+      }
+
+      let maxDiff = 0;
+      let maxName = '';
+      for (const cur of monthData.entries) {
+        if (cur.type === 'expense' && cur.amount > 0) {
+          const prevVal = prevByName.get(cur.name.toLowerCase()) ?? 0;
+          const diff = roundMoney(cur.amount - prevVal);
+          if (prevVal > 0 && diff > maxDiff) {
+            maxDiff = diff;
+            maxName = cur.name;
+          }
+        }
+      }
+      if (maxDiff > 0 && maxName) {
+        topIncreaseItem = { name: maxName, diff: maxDiff };
+      }
+    }
+  }
+
+  const healthScore = computeHealthScore({
+    totalIncome,
+    totalExpense,
+    savingsRate,
+    debtTotal,
+    entries: monthData.entries,
+  });
+
+  return {
+    totalIncome,
+    receivedIncome,
+    pendingIncome,
+    receivedPercent,
+    totalExpense,
+    paidExpense,
+    pendingExpense,
+    paidPercent,
+    balance,
+    realizedBalance,
+    savingsRate,
+    incomeCommitment,
+    creditCardTotal,
+    creditCardByCard,
+    installmentsCount,
+    byCategory,
+    topExpenses,
+    healthScore,
+    rule503020,
+    expenseDiffPercent,
+    topIncreaseItem,
+  };
+}
+
+function computeHealthScore(params: {
+  totalIncome: number;
+  totalExpense: number;
+  savingsRate: number;
+  debtTotal: number;
+  entries: MonthEntry[];
+}): number {
+  const { totalIncome, totalExpense, savingsRate, debtTotal, entries } = params;
+  if (totalIncome === 0 && totalExpense === 0) return 50;
+  if (totalIncome === 0 && totalExpense > 0) return 15;
+
+  let score = 70;
+
+  // Saldo e taxa de economia
+  if (savingsRate >= 20) score += 20;
+  else if (savingsRate >= 10) score += 10;
+  else if (savingsRate >= 0) score += 0;
+  else if (savingsRate >= -15) score -= 22;
+  else score -= 35;
+
+  // Peso de cartões + empréstimos na renda
+  const debtRatio = totalIncome > 0 ? (debtTotal / totalIncome) * 100 : 0;
+  if (debtRatio > 45) score -= 25;
+  else if (debtRatio > 30) score -= 15;
+  else if (debtRatio > 20) score -= 5;
+  else score += 5;
+
+  // Penalidade se houver juros/limites ativos
+  const hasInterestOrLimit = entries.some(
+    (e) =>
+      e.type === 'expense' &&
+      e.amount > 0 &&
+      /(juro|limite)/i.test(e.name),
+  );
+  if (hasInterestOrLimit) {
+    score -= 10;
+  }
+
+  return Math.max(5, Math.min(100, Math.round(score)));
+}

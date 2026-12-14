@@ -1,0 +1,192 @@
+import React, { useRef, useState } from 'react';
+import { Copy, Download, FileSpreadsheet, RotateCcw, Trash, Upload, X } from 'lucide-react';
+import { exportBackupJSON, exportMonthCSV, parseBackupJSON } from '../services/storage';
+import { AppData, MonthData } from '../types/finance';
+import { formatMonthLabel } from '../utils/currency';
+import { NativeDialog } from './NativeDialog';
+
+interface BackupModalProps {
+  open: boolean;
+  onClose: () => void;
+  appData: AppData;
+  currentMonth: MonthData;
+  onImport: (data: AppData) => void;
+  onCopyPreviousMonth: () => void;
+  onRestoreDefaults: () => void;
+  onResetMonth: () => void;
+  onNotify: (msg: string) => void;
+}
+
+function triggerDownload(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export const BackupModal: React.FC<BackupModalProps> = ({
+  open,
+  onClose,
+  appData,
+  currentMonth,
+  onImport,
+  onCopyPreviousMonth,
+  onRestoreDefaults,
+  onResetMonth,
+  onNotify,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const handleExportJSON = () => {
+    const content = exportBackupJSON(appData);
+    triggerDownload(`minhas-financas-backup-${currentMonth.monthKey}.json`, content, 'application/json');
+    onNotify('Backup JSON baixado!');
+  };
+
+  const handleExportCSV = () => {
+    const content = exportMonthCSV(currentMonth);
+    triggerDownload(`minhas-financas-${currentMonth.monthKey}.csv`, content, 'text/csv;charset=utf-8');
+    onNotify('Planilha CSV exportada!');
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    try {
+      const text = await file.text();
+      const parsed = parseBackupJSON(text);
+      onImport(parsed);
+      onClose();
+    } catch {
+      setError('Arquivo inválido. Selecione um backup .json gerado por este sistema.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  return (
+    <NativeDialog open={open} onClose={onClose} labelledBy="backup-modal-title">
+      <div className="dialog-head">
+        <h2 id="backup-modal-title" className="dialog-title">
+          Backup, Exportação e Mês ({formatMonthLabel(currentMonth.monthKey)})
+        </h2>
+        <button type="button" className="btn btn-icon" onClick={onClose} aria-label="Fechar janela">
+          <X size={18} />
+        </button>
+      </div>
+
+      <div className="dialog-body">
+        <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+          Seus lançamentos são salvos automaticamente neste navegador. Use o backup JSON para transferir seus dados entre o computador e o celular.
+        </p>
+
+        <div className="form-grid-2">
+          <button type="button" className="btn btn-soft-primary" onClick={handleExportJSON}>
+            <Download size={17} />
+            <span>Exportar Backup (JSON)</span>
+          </button>
+
+          <button type="button" className="btn" onClick={() => fileInputRef.current?.click()}>
+            <Upload size={17} />
+            <span>Importar Backup (JSON)</span>
+          </button>
+
+          <button type="button" className="btn" onClick={handleExportCSV}>
+            <FileSpreadsheet size={17} />
+            <span>Exportar Mês (Excel CSV)</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              onCopyPreviousMonth();
+              onClose();
+            }}
+          >
+            <Copy size={17} />
+            <span>Copiar Mês Anterior</span>
+          </button>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="visually-hidden"
+          onChange={handleFileChange}
+        />
+
+        {error && (
+          <div className="text-danger" role="alert" style={{ fontSize: '0.88rem', fontWeight: 600 }}>
+            {error}
+          </div>
+        )}
+
+        <hr style={{ border: 0, borderTop: '1px solid var(--border)', width: '100%', margin: '0.25rem 0' }} />
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              onRestoreDefaults();
+              onClose();
+            }}
+          >
+            <RotateCcw size={17} />
+            <span>Restaurar itens padrão da planilha</span>
+          </button>
+
+          {!confirmReset ? (
+            <button type="button" className="btn btn-soft-danger" onClick={() => setConfirmReset(true)}>
+              <Trash size={17} />
+              <span>Zerar valores de {formatMonthLabel(currentMonth.monthKey)}</span>
+            </button>
+          ) : (
+            <div
+              style={{
+                background: 'var(--danger-soft)',
+                padding: '0.8rem',
+                borderRadius: 'var(--radius-sm)',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem',
+              }}
+            >
+              <span className="text-danger" style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                Zerar todos os valores e baixas deste mês?
+              </span>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button type="button" className="btn btn-sm" onClick={() => setConfirmReset(false)}>
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() => {
+                    onResetMonth();
+                    setConfirmReset(false);
+                    onClose();
+                  }}
+                >
+                  Confirmar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </NativeDialog>
+  );
+};

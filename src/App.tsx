@@ -1,0 +1,182 @@
+import { useMemo, useState } from 'react';
+import { BackupModal } from './components/BackupModal';
+import { DashboardView } from './components/DashboardView';
+import { EntriesView } from './components/EntriesView';
+import { EntryModal } from './components/EntryModal';
+import { Header } from './components/Header';
+import { Navigation, TabKey } from './components/Navigation';
+import { PaymentModal } from './components/PaymentModal';
+import { SuggestionsView } from './components/SuggestionsView';
+import { useFinanceData } from './hooks/useFinanceData';
+import { EntryType, MonthEntry } from './types/finance';
+import { getEffectivePaidAmount } from './utils/calculations';
+
+export function App() {
+  const {
+    data,
+    selectedMonth,
+    currentMonthData,
+    summary,
+    suggestions,
+    toastMessage,
+    notify,
+    changeMonth,
+    updateEntryAmount,
+    toggleEntryStatus,
+    registerEntryPayment,
+    removeEntryPayment,
+    saveEntry,
+    deleteEntry,
+    copyPreviousMonth,
+    restoreDefaults,
+    resetMonthValues,
+    importAppData,
+    setTheme,
+  } = useFinanceData();
+
+  const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
+  const [entryModalOpen, setEntryModalOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<MonthEntry | null>(null);
+  const [newEntryDefaultType, setNewEntryDefaultType] = useState<EntryType>('expense');
+  const [paymentModalEntryId, setPaymentModalEntryId] = useState<string | null>(null);
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
+
+  const paymentModalEntry = useMemo(
+    () => currentMonthData.entries.find((e) => e.id === paymentModalEntryId) ?? null,
+    [currentMonthData.entries, paymentModalEntryId],
+  );
+
+  const pendingExpensesCount = useMemo(
+    () =>
+      currentMonthData.entries.filter(
+        (e) => e.type === 'expense' && e.amount > 0 && getEffectivePaidAmount(e) < e.amount,
+      ).length,
+    [currentMonthData.entries],
+  );
+
+  const alertsCount = useMemo(
+    () => suggestions.filter((s) => s.severity === 'danger' || s.severity === 'warning').length,
+    [suggestions],
+  );
+
+  const openNewModal = (preferredType?: EntryType) => {
+    setEditingEntry(null);
+    setNewEntryDefaultType(preferredType ?? (activeTab === 'incomes' ? 'income' : 'expense'));
+    setEntryModalOpen(true);
+  };
+
+  const openEditModal = (entry: MonthEntry) => {
+    setEditingEntry(entry);
+    setNewEntryDefaultType(entry.type);
+    setEntryModalOpen(true);
+  };
+
+  const handleToggleTheme = () => {
+    const next = data.theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+  };
+
+  return (
+    <div className="app-shell">
+      <Header
+        selectedMonth={selectedMonth}
+        onChangeMonth={changeMonth}
+        theme={data.theme}
+        onToggleTheme={handleToggleTheme}
+        onOpenBackup={() => setBackupModalOpen(true)}
+        onOpenNewEntry={() => openNewModal()}
+      />
+
+      <Navigation
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        pendingExpensesCount={pendingExpensesCount}
+        alertsCount={alertsCount}
+      />
+
+      <main className="app-main">
+        {activeTab === 'dashboard' && (
+          <DashboardView
+            summary={summary}
+            suggestions={suggestions}
+            currentMonth={currentMonthData}
+            appData={data}
+            onNavigate={setActiveTab}
+            onOpenNewEntry={() => openNewModal('expense')}
+          />
+        )}
+
+        {activeTab === 'expenses' && (
+          <EntriesView
+            type="expense"
+            monthData={currentMonthData}
+            summary={summary}
+            onUpdateAmount={updateEntryAmount}
+            onQuickTogglePaid={toggleEntryStatus}
+            onOpenPaymentModal={(entry) => setPaymentModalEntryId(entry.id)}
+            onOpenEditModal={openEditModal}
+            onOpenNewModal={() => openNewModal('expense')}
+            onCopyPreviousMonth={copyPreviousMonth}
+          />
+        )}
+
+        {activeTab === 'incomes' && (
+          <EntriesView
+            type="income"
+            monthData={currentMonthData}
+            summary={summary}
+            onUpdateAmount={updateEntryAmount}
+            onQuickTogglePaid={toggleEntryStatus}
+            onOpenPaymentModal={(entry) => setPaymentModalEntryId(entry.id)}
+            onOpenEditModal={openEditModal}
+            onOpenNewModal={() => openNewModal('income')}
+            onCopyPreviousMonth={copyPreviousMonth}
+          />
+        )}
+
+        {activeTab === 'suggestions' && (
+          <SuggestionsView summary={summary} suggestions={suggestions} />
+        )}
+      </main>
+
+      <EntryModal
+        open={entryModalOpen}
+        entry={editingEntry}
+        defaultType={newEntryDefaultType}
+        onClose={() => {
+          setEntryModalOpen(false);
+          setEditingEntry(null);
+        }}
+        onSave={saveEntry}
+        onDelete={deleteEntry}
+      />
+
+      <PaymentModal
+        entry={paymentModalEntry}
+        onClose={() => setPaymentModalEntryId(null)}
+        onRegisterPayment={registerEntryPayment}
+        onRemovePayment={removeEntryPayment}
+      />
+
+      <BackupModal
+        open={backupModalOpen}
+        onClose={() => setBackupModalOpen(false)}
+        appData={data}
+        currentMonth={currentMonthData}
+        onImport={importAppData}
+        onCopyPreviousMonth={copyPreviousMonth}
+        onRestoreDefaults={restoreDefaults}
+        onResetMonth={resetMonthValues}
+        onNotify={notify}
+      />
+
+      {toastMessage && (
+        <div className="toast-status" role="status" aria-live="polite">
+          {toastMessage}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
