@@ -171,6 +171,16 @@ export const APPS_SCRIPT_TEMPLATE = `// Cole este código em Extensões > Apps S
 // Publique como Web App (Executar como: Você | Quem tem acesso: Qualquer pessoa)
 const SECRET_TOKEN = ''; // Opcional: defina um token igual ao configurado no App
 
+const ITEM_ALIASES = {
+  'vianda queijo e cha': 'vianda e queijo e cha',
+  'remedios e vitaminas': 'remedios vitaminas',
+  'imposto de renda': 'imposto renda',
+  'materiais mondai': 'materias mondai',
+  'presentes dia das criancas': 'presentes crianca dia',
+  'aluguel mondai': 'algual mondai',
+  'adiantamento quallit': 'adiantamento qualiit',
+};
+
 function normalizeText(str) {
   return String(str || '')
     .toLowerCase()
@@ -206,21 +216,45 @@ function updateMatrixTab(ss, tabName, items) {
   const colByMonth = {};
   for (let c = 1; c < headers.length; c++) {
     const h = formatHeaderCell(headers[c]);
-    if (h) colByMonth[h] = c + 1;
+    if (h && !colByMonth[h]) colByMonth[h] = c + 1;
   }
 
+  // Mapeia todas as ocorrências de cada nome na Coluna A (suporta nomes repetidos como "empréstimo empresa")
   const rowNames = sheet.getRange(1, 1, lastRow, 1).getValues();
-  const rowByItem = {};
+  const rowsByItem = {};
   for (let r = 1; r < rowNames.length; r++) {
     const norm = normalizeText(rowNames[r][0]);
-    if (norm) rowByItem[norm] = r + 1;
+    if (!norm) continue;
+    if (!rowsByItem[norm]) rowsByItem[norm] = [];
+    rowsByItem[norm].push(r + 1);
+  }
+
+  // Só atualiza meses que realmente possuem pelo menos 1 valor > 0 nesta aba (protege histórico)
+  const activeMonths = {};
+  for (let i = 0; i < items.length; i++) {
+    if (Number(items[i].amount) > 0) {
+      activeMonths[items[i].monthKey] = true;
+    }
   }
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
+    if (!activeMonths[item.monthKey]) continue;
     const col = colByMonth[toMonthHeader(item.monthKey)];
-    const row = rowByItem[normalizeText(item.name)];
-    if (col && row) {
+    if (!col) continue;
+
+    const norm = normalizeText(item.name);
+    let row = null;
+
+    if (norm === 'emprestimo empresa 2' && rowsByItem['emprestimo empresa'] && rowsByItem['emprestimo empresa'].length > 1) {
+      row = rowsByItem['emprestimo empresa'][1];
+    } else if (rowsByItem[norm]) {
+      row = rowsByItem[norm][0];
+    } else if (ITEM_ALIASES[norm] && rowsByItem[ITEM_ALIASES[norm]]) {
+      row = rowsByItem[ITEM_ALIASES[norm]][0];
+    }
+
+    if (row) {
       sheet.getRange(row, col).setValue(item.amount);
     }
   }
@@ -230,13 +264,8 @@ function writeCartoesTab(ss, tabName, rows) {
   let sheet = ss.getSheetByName(tabName);
   if (!sheet) sheet = ss.insertSheet(tabName);
   const headers = ['Mês', 'Cartão', 'Descrição', 'Data', 'Valor', 'Parcela', 'Categoria', 'Obs'];
-  if (sheet.getLastRow() === 0) {
-    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-  }
-  const maxRows = sheet.getMaxRows();
-  if (maxRows > 1) {
-    sheet.getRange(2, 1, maxRows - 1, headers.length).clearContent();
-  }
+  sheet.clearContents();
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
   if (rows.length > 0) {
     sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
   }
