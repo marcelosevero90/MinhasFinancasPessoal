@@ -171,33 +171,65 @@ export const APPS_SCRIPT_TEMPLATE = `// Cole este código em Extensões > Apps S
 // Publique como Web App (Executar como: Você | Quem tem acesso: Qualquer pessoa)
 const SECRET_TOKEN = ''; // Opcional: defina um token igual ao configurado no App
 
-function doPost(e) {
-  try {
-    const data = JSON.parse(e.postData.contents);
-    if (SECRET_TOKEN && data.token !== SECRET_TOKEN) {
-      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Token inválido' }))
-        .setMimeType(ContentService.MimeType.JSON);
+function normalizeText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function toMonthHeader(monthKey) {
+  const parts = String(monthKey || '').split('-');
+  if (parts.length !== 2) return '';
+  return parts[1] + '/' + parts[0]; // MM/YYYY
+}
+
+function formatHeaderCell(val) {
+  if (val instanceof Date) {
+    const m = ('0' + (val.getMonth() + 1)).slice(-2);
+    const y = val.getFullYear();
+    return m + '/' + y;
+  }
+  return String(val || '').trim();
+}
+
+function updateMatrixTab(ss, tabName, items) {
+  const sheet = ss.getSheetByName(tabName);
+  if (!sheet) return;
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 2) return;
+
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const colByMonth = {};
+  for (let c = 1; c < headers.length; c++) {
+    const h = formatHeaderCell(headers[c]);
+    if (h) colByMonth[h] = c + 1;
+  }
+
+  const rowNames = sheet.getRange(1, 1, lastRow, 1).getValues();
+  const rowByItem = {};
+  for (let r = 1; r < rowNames.length; r++) {
+    const norm = normalizeText(rowNames[r][0]);
+    if (norm) rowByItem[norm] = r + 1;
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const col = colByMonth[toMonthHeader(item.monthKey)];
+    const row = rowByItem[normalizeText(item.name)];
+    if (col && row) {
+      sheet.getRange(row, col).setValue(item.amount);
     }
-
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    writeTab(ss, 'Contas', ['Mês', 'Item', 'Categoria', 'Valor', 'Pago', 'Status'],
-      (data.contas || []).map(r => [r.monthKey, r.name, r.category, r.amount, r.paidAmount, r.status]));
-    writeTab(ss, 'Receitas', ['Mês', 'Item', 'Categoria', 'Valor', 'Recebido', 'Status'],
-      (data.receitas || []).map(r => [r.monthKey, r.name, r.category, r.amount, r.paidAmount, r.status]));
-    writeTab(ss, 'Cartões', ['Mês', 'Cartão', 'Descrição', 'Data', 'Valor', 'Parcela', 'Categoria', 'Obs'],
-      (data.cartoes || []).map(r => [r.monthKey, r.cardName, r.description, r.date, r.amount, r.installment, r.category, r.notes]));
-
-    return ContentService.createTextOutput(JSON.stringify({ ok: true }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
-      .setMimeType(ContentService.MimeType.JSON);
   }
 }
 
-function writeTab(ss, tabName, headers, rows) {
+function writeCartoesTab(ss, tabName, rows) {
   let sheet = ss.getSheetByName(tabName);
   if (!sheet) sheet = ss.insertSheet(tabName);
+  const headers = ['Mês', 'Cartão', 'Descrição', 'Data', 'Valor', 'Parcela', 'Categoria', 'Obs'];
   if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
   }
@@ -207,5 +239,30 @@ function writeTab(ss, tabName, headers, rows) {
   }
   if (rows.length > 0) {
     sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+  }
+}
+
+function doPost(e) {
+  try {
+    const data = JSON.parse(e.postData.contents);
+    if (SECRET_TOKEN && data.token !== SECRET_TOKEN) {
+      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Token inválido' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    updateMatrixTab(ss, 'Contas', data.contas || []);
+    updateMatrixTab(ss, 'Receitas', data.receitas || []);
+    writeCartoesTab(
+      ss,
+      'Cartões',
+      (data.cartoes || []).map(r => [r.monthKey, r.cardName, r.description, r.date, r.amount, r.installment, r.category, r.notes])
+    );
+
+    return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
   }
 }`;
