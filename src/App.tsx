@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { AiChatView } from './components/AiChatView';
 import { BackupModal } from './components/BackupModal';
 import { CreditCardsView } from './components/CreditCardsView';
 import { DashboardView } from './components/DashboardView';
@@ -9,10 +10,12 @@ import { Navigation, TabKey } from './components/Navigation';
 import { PaymentModal } from './components/PaymentModal';
 import { ReplicateModal } from './components/ReplicateModal';
 import { ReportView } from './components/ReportView';
+import { SimulatorView } from './components/SimulatorView';
 import { SuggestionsView } from './components/SuggestionsView';
 import { useFinanceData } from './hooks/useFinanceData';
 import { EntryType, MonthEntry } from './types/finance';
 import { getEffectivePaidAmount } from './utils/calculations';
+import { SimulatedPlanItem } from './utils/simulation';
 
 export function App() {
   const {
@@ -53,6 +56,7 @@ export function App() {
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [replicateModalOpen, setReplicateModalOpen] = useState(false);
   const [replicateDefaultScope, setReplicateDefaultScope] = useState<'all' | 'expense' | 'income'>('all');
+  const [simulatedPlans, setSimulatedPlans] = useState<SimulatedPlanItem[]>([]);
 
   const paymentModalEntry = useMemo(
     () => currentMonthData.entries.find((e) => e.id === paymentModalEntryId) ?? null,
@@ -179,8 +183,30 @@ export function App() {
           />
         )}
 
+        {activeTab === 'simulator' && (
+          <SimulatorView
+            appData={data}
+            selectedMonth={selectedMonth}
+            plans={simulatedPlans}
+            onAddPlan={(plan) => setSimulatedPlans((prev) => [...prev, plan])}
+            onRemovePlan={(id) => setSimulatedPlans((prev) => prev.filter((p) => p.id !== id))}
+            onClearPlans={() => setSimulatedPlans([])}
+          />
+        )}
+
         {activeTab === 'suggestions' && (
           <SuggestionsView summary={summary} suggestions={suggestions} />
+        )}
+
+        {activeTab === 'ai' && (
+          <AiChatView
+            appData={data}
+            selectedMonth={selectedMonth}
+            summary={summary}
+            creditCards={creditCards}
+            simulatedPlans={simulatedPlans}
+            onNotify={notify}
+          />
         )}
       </main>
 

@@ -21,6 +21,7 @@ import {
 } from '../../services/storage';
 import { calculateAnnualReport, calculateSummary } from '../calculations';
 import { formatBRL, parseBRL, shiftMonthKey } from '../currency';
+import { projectFutureMonths } from '../simulation';
 import { generateSuggestions } from '../suggestions';
 
 describe('Itens padrão da planilha', () => {
@@ -405,5 +406,30 @@ describe('Aba de Cartões — Lançamentos dia a dia somando nas despesas', () =
     const sicrediEntry = dec.entries.find((e) => e.templateId === 'tpl-sicredi-cartao')!;
     expect(sicrediEntry.amount).toBe(2960.45);
     expect(sicrediEntry.baseAmount).toBe(0);
+  });
+
+  it('projeta saldo futuro com compra parcelada sem alterar os dados reais', () => {
+    const data = createInitialAppData('2026-12', true);
+    const projection = projectFutureMonths(data, '2026-12', 6, [
+      {
+        id: 'sim-1',
+        description: 'Geladeira Nova',
+        totalAmount: 3000,
+        installments: 3,
+        startMonthKey: '2027-01',
+        kind: 'expense',
+      },
+    ]);
+
+    expect(projection.rows).toHaveLength(6);
+    // Dez/2026 não tem parcela ainda
+    expect(projection.rows[0]!.simulatedExpenseDelta).toBe(0);
+    // Jan, Fev, Mar/2027 recebem R$ 1.000,00 cada
+    expect(projection.rows[1]!.simulatedExpenseDelta).toBe(1000);
+    expect(projection.rows[2]!.simulatedExpenseDelta).toBe(1000);
+    expect(projection.rows[3]!.simulatedExpenseDelta).toBe(1000);
+    expect(projection.rows[4]!.simulatedExpenseDelta).toBe(0);
+    expect(projection.totalSimulatedExpense).toBe(3000);
+    expect(projection.finalCumulativeSimulated).toBeCloseTo(projection.finalCumulativeBase - 3000, 2);
   });
 });
