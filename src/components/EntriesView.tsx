@@ -10,7 +10,7 @@ import {
   Search,
 } from 'lucide-react';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, isCardBillEntry, PAYMENT_METHOD_LABELS } from '../data/categories';
-import { EntryType, FinancialSummary, MonthData, MonthEntry } from '../types/finance';
+import { CreditCardAccount, EntryType, FinancialSummary, MonthData, MonthEntry } from '../types/finance';
 import { getEffectivePaidAmount, getRemainingAmount } from '../utils/calculations';
 import { formatBRL, formatInputCurrency, parseBRL } from '../utils/currency';
 
@@ -20,6 +20,7 @@ interface EntriesViewProps {
   type: EntryType;
   monthData: MonthData;
   summary: FinancialSummary;
+  creditCards?: CreditCardAccount[];
   onUpdateAmount: (entryId: string, amount: number) => void;
   onQuickTogglePaid: (entryId: string) => void;
   onOpenPaymentModal: (entry: MonthEntry) => void;
@@ -90,6 +91,7 @@ export const EntriesView: React.FC<EntriesViewProps> = ({
   type,
   monthData,
   summary,
+  creditCards,
   onUpdateAmount,
   onQuickTogglePaid,
   onOpenPaymentModal,
@@ -109,19 +111,19 @@ export const EntriesView: React.FC<EntriesViewProps> = ({
     () =>
       monthData.entries.filter((e) => {
         if (e.type !== type) return false;
-        if (type === 'expense' && isCardBillEntry(e)) return false;
+        if (type === 'expense' && isCardBillEntry(e, creditCards)) return false;
         return true;
       }),
-    [monthData.entries, type],
+    [monthData.entries, type, creditCards],
   );
 
   const cardBillsSummary = useMemo(() => {
     if (!isExpense) return null;
-    const bills = monthData.entries.filter((e) => e.type === 'expense' && isCardBillEntry(e));
+    const bills = monthData.entries.filter((e) => e.type === 'expense' && isCardBillEntry(e, creditCards));
     const total = bills.reduce((acc, e) => acc + e.amount, 0);
     const paid = bills.reduce((acc, e) => acc + getEffectivePaidAmount(e), 0);
     return { count: bills.length, total, paid };
-  }, [isExpense, monthData.entries]);
+  }, [isExpense, monthData.entries, creditCards]);
 
   const filteredEntries = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();

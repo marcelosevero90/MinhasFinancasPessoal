@@ -5,8 +5,10 @@ import {
   copyFromPreviousMonth,
   createInitialAppData,
   deleteCardPurchase,
+  deleteCreditCard,
   deleteEntryFromMonth,
   ensureMonthExists,
+  getCreditCards,
   loadAppData,
   quickTogglePaid,
   registerPayment,
@@ -16,6 +18,8 @@ import {
   replicateValues,
   restoreDefaultTemplates,
   saveAppData,
+  saveCreditCard,
+  SaveCreditCardInput,
   SaveEntryInput,
   saveEntryWithInstallments,
   updateCardBillBaseAmount,
@@ -270,6 +274,24 @@ export function useFinanceData() {
     [selectedMonth, notify],
   );
 
+  const creditCards = useMemo(() => getCreditCards(data), [data]);
+
+  const saveCard = useCallback(
+    (input: SaveCreditCardInput) => {
+      setData((prev) => saveCreditCard(prev, input, selectedMonth));
+      notify(input.templateId ? `Cartão "${input.name}" atualizado!` : `Cartão "${input.name}" criado!`);
+    },
+    [selectedMonth, notify],
+  );
+
+  const removeCard = useCallback(
+    (cardTemplateId: string, cardName: string) => {
+      setData((prev) => deleteCreditCard(prev, cardTemplateId));
+      notify(`Cartão "${cardName}" excluído.`);
+    },
+    [notify],
+  );
+
   const setTheme = useCallback((theme: ThemePreference) => {
     setData((prev) => ({ ...prev, theme }));
   }, []);
@@ -298,6 +320,9 @@ export function useFinanceData() {
     addDailyCardPurchase,
     removeDailyCardPurchase,
     setCardBillBase,
+    creditCards,
+    saveCard,
+    removeCard,
     setTheme,
   };
 }

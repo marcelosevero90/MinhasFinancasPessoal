@@ -1,9 +1,10 @@
 import { CATEGORY_MAP, CREDIT_CARD_ACCOUNTS } from '../data/categories';
 import { DEFAULT_TEMPLATES } from '../data/defaultItems';
-import { buildSeededMonths } from '../data/seedPlanilha';
+import { buildSeededMonths, buildSicrediDec2026Purchases } from '../data/seedPlanilha';
 import {
   AppData,
   CardPurchase,
+  CreditCardAccount,
   EntryType,
   ItemTemplate,
   MonthData,
@@ -56,6 +57,8 @@ export function createInitialAppData(
     version: 1,
     templates,
     months,
+    creditCards: CREDIT_CARD_ACCOUNTS.map((c) => ({ ...c })),
+    sicrediDec2026Seeded: withSeed ? true : undefined,
     theme: 'system',
   };
 }
@@ -113,6 +116,45 @@ export function ensureMonthExists(data: AppData, monthKey: string): AppData {
   };
 }
 
+function applySicrediDec2026SeedIfNeeded(data: AppData): AppData {
+  if (data.sicrediDec2026Seeded) return data;
+  const dec2026 = data.months['2026-12'];
+  if (!dec2026) {
+    return { ...data, sicrediDec2026Seeded: true };
+  }
+  const existingPurchases = dec2026.cardPurchases ?? [];
+  const hasSicrediPurchases = existingPurchases.some((p) => p.cardTemplateId === 'tpl-sicredi-cartao');
+  if (hasSicrediPurchases) {
+    return { ...data, sicrediDec2026Seeded: true };
+  }
+
+  const seededPurchases = buildSicrediDec2026Purchases();
+  const nextPurchases = [...seededPurchases, ...existingPurchases];
+  const updatedMonth: MonthData = {
+    ...dec2026,
+    cardPurchases: nextPurchases,
+    entries: dec2026.entries.map((e) =>
+      e.templateId === 'tpl-sicredi-cartao' ? { ...e, baseAmount: 0 } : e,
+    ),
+  };
+
+  const recalculated = recalculateCardBillMonth(
+    updatedMonth,
+    'tpl-sicredi-cartao',
+    0,
+    getCreditCards(data),
+  );
+
+  return {
+    ...data,
+    sicrediDec2026Seeded: true,
+    months: {
+      ...data.months,
+      '2026-12': recalculated,
+    },
+  };
+}
+
 export function loadAppData(): AppData {
   const currentMonth = getCurrentMonthKey();
   try {
@@ -126,7 +168,11 @@ export function loadAppData(): AppData {
       return initial;
     }
     const parsed = parseBackupJSON(raw);
-    return ensureMonthExists(parsed, currentMonth);
+    const migrated = applySicrediDec2026SeedIfNeeded(ensureMonthExists(parsed, currentMonth));
+    if (migrated !== parsed) {
+      saveAppData(migrated);
+    }
+    return migrated;
   } catch {
     return createInitialAppData(currentMonth);
   }
@@ -790,6 +836,17 @@ export function parseBackupJSON(jsonText: string): AppData {
     }
   }
 
+  const creditCards: CreditCardAccount[] = Array.isArray(parsed.creditCards)
+    ? parsed.creditCards
+        .filter((c) => c && typeof c === 'object' && typeof c.templateId === 'string' && typeof c.name === 'string')
+        .map((c) => ({
+          templateId: String(c.templateId),
+          name: String(c.name).trim() || 'Cartão',
+          shortName: String(c.shortName || c.name).trim() || 'Cartão',
+          color: typeof c.color === 'string' && c.color.trim() ? c.color.trim() : '#8b5cf6',
+        }))
+    : CREDIT_CARD_ACCOUNTS.map((c) => ({ ...c }));
+
   const theme: ThemePreference =
     parsed.theme === 'light' || parsed.theme === 'dark' ? parsed.theme : 'system';
 
@@ -797,6 +854,8 @@ export function parseBackupJSON(jsonText: string): AppData {
     version: 1,
     templates,
     months,
+    creditCards,
+    sicrediDec2026Seeded: parsed.sicrediDec2026Seeded ? true : undefined,
     theme,
   };
 }
@@ -1050,19 +1109,142 @@ export interface AddCardPurchaseInput {
   notes?: string;
 }
 
+export function getCreditCards(data: AppData): CreditCardAccount[] {
+  return data.creditCards ?? CREDIT_CARD_ACCOUNTS;
+}
+
+export interface SaveCreditCardInput {
+  templateId?: string;
+  name: string;
+  shortName?: string;
+  color: string;
+}
+
+export function saveCreditCard(
+  data: AppData,
+  input: SaveCreditCardInput,
+  currentMonthKey?: string,
+): AppData {
+  const name = input.name.trim();
+  if (!name) return data;
+  const shortName = (input.shortName ?? '').trim() || name;
+  const color = input.color.trim() || '#8b5cf6';
+  const currentCards = getCreditCards(data);
+
+  if (input.templateId && currentCards.some((c) => c.templateId === input.templateId)) {
+    const targetId = input.templateId;
+    const updatedCards = currentCards.map((c) =>
+      c.templateId === targetId ? { ...c, name, shortName, color } : c,
+    );
+    const updatedTemplates = data.templates.map((t) =>
+      t.id === targetId ? { ...t, name } : t,
+    );
+    const now = new Date().toISOString();
+    const updatedMonths: Record<string, MonthData> = {};
+    for (const [mKey, mData] of Object.entries(data.months)) {
+      updatedMonths[mKey] = {
+        ...mData,
+        entries: mData.entries.map((e) =>
+          e.templateId === targetId ? { ...e, name, updatedAt: now } : e,
+        ),
+        cardPurchases: mData.cardPurchases?.map((p) =>
+          p.cardTemplateId === targetId ? { ...p, cardName: name } : p,
+        ),
+      };
+    }
+
+    return {
+      ...data,
+      creditCards: updatedCards,
+      templates: updatedTemplates,
+      months: updatedMonths,
+    };
+  }
+
+  const slug = name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  const baseId = slug ? `tpl-${slug}` : createId('tpl-card');
+  const existingIds = new Set([
+    ...currentCards.map((c) => c.templateId),
+    ...data.templates.map((t) => t.id),
+  ]);
+  const templateId = existingIds.has(baseId) ? createId(baseId) : baseId;
+
+  const newCard: CreditCardAccount = { templateId, name, shortName, color };
+  const newTemplate: ItemTemplate = {
+    id: templateId,
+    name,
+    type: 'expense',
+    categoryId: 'cartoes',
+    isRecurring: true,
+  };
+
+  let nextMonths = { ...data.months };
+  if (currentMonthKey && nextMonths[currentMonthKey]) {
+    const month = nextMonths[currentMonthKey]!;
+    if (!month.entries.some((e) => e.templateId === templateId)) {
+      nextMonths[currentMonthKey] = {
+        ...month,
+        entries: [...month.entries, createEntryFromTemplate(newTemplate)],
+      };
+    }
+  }
+
+  return {
+    ...data,
+    creditCards: [...currentCards, newCard],
+    templates: [...data.templates, newTemplate],
+    months: nextMonths,
+  };
+}
+
+export function deleteCreditCard(data: AppData, cardTemplateId: string): AppData {
+  const currentCards = getCreditCards(data);
+  const updatedCards = currentCards.filter((c) => c.templateId !== cardTemplateId);
+  const updatedTemplates = data.templates.filter((t) => t.id !== cardTemplateId);
+  const updatedMonths: Record<string, MonthData> = {};
+
+  for (const [mKey, mData] of Object.entries(data.months)) {
+    updatedMonths[mKey] = {
+      ...mData,
+      entries: mData.entries.filter((e) => e.templateId !== cardTemplateId),
+      cardPurchases: mData.cardPurchases?.filter((p) => p.cardTemplateId !== cardTemplateId),
+    };
+  }
+
+  return {
+    ...data,
+    creditCards: updatedCards,
+    templates: updatedTemplates,
+    months: updatedMonths,
+  };
+}
+
+function sumCardPurchases(purchases: CardPurchase[], cardTemplateId: string): number {
+  return roundMoney(
+    Math.max(
+      0,
+      purchases
+        .filter((p) => p.cardTemplateId === cardTemplateId)
+        .reduce((acc, p) => acc + p.amount, 0),
+    ),
+  );
+}
+
 function recalculateCardBillMonth(
   month: MonthData,
   cardTemplateId: string,
   prevPurchasesTotal: number,
+  creditCards: CreditCardAccount[] = CREDIT_CARD_ACCOUNTS,
 ): MonthData {
   const purchases = month.cardPurchases ?? [];
-  const nextPurchasesTotal = roundMoney(
-    purchases
-      .filter((p) => p.cardTemplateId === cardTemplateId)
-      .reduce((acc, p) => acc + Math.max(0, p.amount), 0),
-  );
+  const nextPurchasesTotal = sumCardPurchases(purchases, cardTemplateId);
 
-  const cardInfo = CREDIT_CARD_ACCOUNTS.find((c) => c.templateId === cardTemplateId);
+  const cardInfo = creditCards.find((c) => c.templateId === cardTemplateId);
   const existingIdx = month.entries.findIndex((e) => e.templateId === cardTemplateId);
   const now = new Date().toISOString();
 
@@ -1124,7 +1306,8 @@ export function addCardPurchase(
   const totalAmount = roundMoney(Math.max(0, input.amount));
   if (totalAmount <= 0) return data;
 
-  const cardInfo = CREDIT_CARD_ACCOUNTS.find((c) => c.templateId === input.cardTemplateId);
+  const creditCards = getCreditCards(data);
+  const cardInfo = creditCards.find((c) => c.templateId === input.cardTemplateId);
   const cardName = cardInfo?.name ?? 'Cartão de Crédito';
   const installments = Math.max(1, Math.min(24, Math.floor(input.installments ?? 1)));
   const offset = input.startNextMonth ? 1 : 0;
@@ -1139,11 +1322,7 @@ export function addCardPurchase(
     nextData = ensureMonthExists(nextData, targetMonthKey);
     const targetMonth = nextData.months[targetMonthKey]!;
     const currentPurchases = targetMonth.cardPurchases ?? [];
-    const prevPurchasesTotal = roundMoney(
-      currentPurchases
-        .filter((p) => p.cardTemplateId === input.cardTemplateId)
-        .reduce((acc, p) => acc + Math.max(0, p.amount), 0),
-    );
+    const prevPurchasesTotal = sumCardPurchases(currentPurchases, input.cardTemplateId);
 
     const newPurchase: CardPurchase = {
       id: createId('cpay'),
@@ -1170,7 +1349,7 @@ export function addCardPurchase(
       ...nextData,
       months: {
         ...nextData.months,
-        [targetMonthKey]: recalculateCardBillMonth(withPurchase, input.cardTemplateId, prevPurchasesTotal),
+        [targetMonthKey]: recalculateCardBillMonth(withPurchase, input.cardTemplateId, prevPurchasesTotal, creditCards),
       },
     };
   }
@@ -1190,16 +1369,13 @@ export function deleteCardPurchase(
   const target = month.cardPurchases.find((p) => p.id === purchaseId);
   if (!target) return data;
 
+  const creditCards = getCreditCards(data);
   let nextMonths = { ...data.months };
 
   if (deleteFutureInstallments && target.installmentGroupId) {
     for (const [mKey, mData] of Object.entries(nextMonths)) {
       if (mKey < monthKey || !mData.cardPurchases) continue;
-      const prevPurchasesTotal = roundMoney(
-        mData.cardPurchases
-          .filter((p) => p.cardTemplateId === target.cardTemplateId)
-          .reduce((acc, p) => acc + Math.max(0, p.amount), 0),
-      );
+      const prevPurchasesTotal = sumCardPurchases(mData.cardPurchases, target.cardTemplateId);
       const filtered = mData.cardPurchases.filter(
         (p) => p.installmentGroupId !== target.installmentGroupId,
       );
@@ -1208,20 +1384,18 @@ export function deleteCardPurchase(
           { ...mData, cardPurchases: filtered },
           target.cardTemplateId,
           prevPurchasesTotal,
+          creditCards,
         );
       }
     }
   } else {
-    const prevPurchasesTotal = roundMoney(
-      month.cardPurchases
-        .filter((p) => p.cardTemplateId === target.cardTemplateId)
-        .reduce((acc, p) => acc + Math.max(0, p.amount), 0),
-    );
+    const prevPurchasesTotal = sumCardPurchases(month.cardPurchases, target.cardTemplateId);
     const filtered = month.cardPurchases.filter((p) => p.id !== purchaseId);
     nextMonths[monthKey] = recalculateCardBillMonth(
       { ...month, cardPurchases: filtered },
       target.cardTemplateId,
       prevPurchasesTotal,
+      creditCards,
     );
   }
 
@@ -1240,11 +1414,7 @@ export function updateCardBillBaseAmount(
   const ensured = ensureMonthExists(data, monthKey);
   const month = ensured.months[monthKey]!;
   const safeBase = roundMoney(Math.max(0, newBaseAmount));
-  const purchasesTotal = roundMoney(
-    (month.cardPurchases ?? [])
-      .filter((p) => p.cardTemplateId === cardTemplateId)
-      .reduce((acc, p) => acc + Math.max(0, p.amount), 0),
-  );
+  const purchasesTotal = sumCardPurchases(month.cardPurchases ?? [], cardTemplateId);
   const newAmount = roundMoney(safeBase + purchasesTotal);
   const now = new Date().toISOString();
 

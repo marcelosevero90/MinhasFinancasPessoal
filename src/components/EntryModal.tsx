@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CreditCard, Trash2, X } from 'lucide-react';
 import {
   DEFAULT_CREDIT_CARDS,
@@ -7,7 +7,7 @@ import {
   PAYMENT_METHOD_LABELS,
 } from '../data/categories';
 import { SaveEntryInput } from '../services/storage';
-import { EntryType, MonthEntry, PaymentMethod } from '../types/finance';
+import { CreditCardAccount, EntryType, MonthEntry, PaymentMethod } from '../types/finance';
 import { formatBRL, formatInputCurrency, parseBRL, roundMoney } from '../utils/currency';
 import { NativeDialog } from './NativeDialog';
 
@@ -15,6 +15,7 @@ interface EntryModalProps {
   open: boolean;
   entry: MonthEntry | null;
   defaultType: EntryType;
+  creditCards?: CreditCardAccount[];
   onClose: () => void;
   onSave: (input: SaveEntryInput) => void;
   onDelete: (entryId: string, deleteFutureInstallments: boolean) => void;
@@ -26,16 +27,22 @@ export const EntryModal: React.FC<EntryModalProps> = ({
   open,
   entry,
   defaultType,
+  creditCards,
   onClose,
   onSave,
   onDelete,
 }) => {
+  const cardOptions = useMemo(() => {
+    const names = creditCards && creditCards.length > 0 ? creditCards.map((c) => c.name) : DEFAULT_CREDIT_CARDS.filter((c) => c !== 'Outro cartão');
+    return [...names, 'Outro cartão'];
+  }, [creditCards]);
+
   const [type, setType] = useState<EntryType>(defaultType);
   const [name, setName] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('pix');
-  const [cardChoice, setCardChoice] = useState<string>(DEFAULT_CREDIT_CARDS[0]!);
+  const [cardChoice, setCardChoice] = useState<string>(cardOptions[0]!);
   const [customCard, setCustomCard] = useState('');
   const [installments, setInstallments] = useState<number>(1);
   const [startNextMonth, setStartNextMonth] = useState<boolean>(false);
@@ -57,14 +64,14 @@ export const EntryModal: React.FC<EntryModalProps> = ({
       setCategoryId(entry.categoryId);
       setAmountInput(formatInputCurrency(entry.amount));
       setPaymentMethod(entry.paymentMethod ?? 'pix');
-      if (entry.creditCardName && DEFAULT_CREDIT_CARDS.includes(entry.creditCardName)) {
+      if (entry.creditCardName && cardOptions.includes(entry.creditCardName)) {
         setCardChoice(entry.creditCardName);
         setCustomCard('');
       } else if (entry.creditCardName) {
         setCardChoice('Outro cartão');
         setCustomCard(entry.creditCardName);
       } else {
-        setCardChoice(DEFAULT_CREDIT_CARDS[0]!);
+        setCardChoice(cardOptions[0]!);
         setCustomCard('');
       }
       setInstallments(entry.installments ?? 1);
@@ -80,7 +87,7 @@ export const EntryModal: React.FC<EntryModalProps> = ({
       setCategoryId(initialType === 'expense' ? EXPENSE_CATEGORIES[0]!.id : INCOME_CATEGORIES[0]!.id);
       setAmountInput('');
       setPaymentMethod('pix');
-      setCardChoice(DEFAULT_CREDIT_CARDS[0]!);
+      setCardChoice(cardOptions[0]!);
       setCustomCard('');
       setInstallments(1);
       setStartNextMonth(false);
@@ -89,7 +96,7 @@ export const EntryModal: React.FC<EntryModalProps> = ({
       setNotes('');
       setIsRecurring(true);
     }
-  }, [open, entry, defaultType]);
+  }, [open, entry, defaultType, cardOptions]);
 
   const categories = type === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
   const parsedAmount = parseBRL(amountInput);
@@ -270,7 +277,7 @@ export const EntryModal: React.FC<EntryModalProps> = ({
                       value={cardChoice}
                       onChange={(e) => setCardChoice(e.target.value)}
                     >
-                      {DEFAULT_CREDIT_CARDS.map((card) => (
+                      {cardOptions.map((card) => (
                         <option key={card} value={card}>
                           {card}
                         </option>

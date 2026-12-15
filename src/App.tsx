@@ -39,6 +39,9 @@ export function App() {
     addDailyCardPurchase,
     removeDailyCardPurchase,
     setCardBillBase,
+    creditCards,
+    saveCard,
+    removeCard,
     setTheme,
   } = useFinanceData();
 
@@ -121,6 +124,7 @@ export function App() {
             type="expense"
             monthData={currentMonthData}
             summary={summary}
+            creditCards={creditCards}
             onUpdateAmount={updateEntryAmount}
             onQuickTogglePaid={toggleEntryStatus}
             onOpenPaymentModal={(entry) => setPaymentModalEntryId(entry.id)}
@@ -137,9 +141,12 @@ export function App() {
         {activeTab === 'cards' && (
           <CreditCardsView
             monthData={currentMonthData}
+            creditCards={creditCards}
             onAddPurchase={addDailyCardPurchase}
             onDeletePurchase={removeDailyCardPurchase}
             onSetBillBase={setCardBillBase}
+            onSaveCard={saveCard}
+            onDeleteCard={removeCard}
             onQuickTogglePaid={toggleEntryStatus}
             onOpenPaymentModal={(entry) => setPaymentModalEntryId(entry.id)}
           />
@@ -181,6 +188,7 @@ export function App() {
         open={entryModalOpen}
         entry={editingEntry}
         defaultType={newEntryDefaultType}
+        creditCards={creditCards}
         onClose={() => {
           setEntryModalOpen(false);
           setEditingEntry(null);
@@ -191,6 +199,7 @@ export function App() {
 
       <PaymentModal
         entry={paymentModalEntry}
+        creditCards={creditCards}
         onClose={() => setPaymentModalEntryId(null)}
         onRegisterPayment={registerEntryPayment}
         onRemovePayment={removeEntryPayment}

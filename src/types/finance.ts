@@ -80,10 +80,19 @@ export interface MonthData {
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
+export interface CreditCardAccount {
+  templateId: string;
+  name: string;
+  shortName: string;
+  color: string;
+}
+
 export interface AppData {
   version: 1;
   templates: ItemTemplate[];
   months: Record<string, MonthData>;
+  creditCards?: CreditCardAccount[];
+  sicrediDec2026Seeded?: boolean;
   theme: ThemePreference;
 }
 

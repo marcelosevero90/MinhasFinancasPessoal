@@ -1,14 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CreditCard, RotateCcw, Trash2, X } from 'lucide-react';
 import { DEFAULT_CREDIT_CARDS, PAYMENT_METHOD_LABELS } from '../data/categories';
 import { RegisterPaymentInput } from '../services/storage';
-import { MonthEntry, PaymentMethod } from '../types/finance';
+import { CreditCardAccount, MonthEntry, PaymentMethod } from '../types/finance';
 import { getEffectivePaidAmount, getRemainingAmount } from '../utils/calculations';
 import { formatBRL, formatDateBR, formatInputCurrency, getTodayISO, parseBRL, roundMoney } from '../utils/currency';
 import { NativeDialog } from './NativeDialog';
 
 interface PaymentModalProps {
   entry: MonthEntry | null;
+  creditCards?: CreditCardAccount[];
   onClose: () => void;
   onRegisterPayment: (entryId: string, payment: RegisterPaymentInput) => void;
   onRemovePayment: (entryId: string, paymentId: string) => void;
@@ -18,13 +19,19 @@ const PAYMENT_METHODS: PaymentMethod[] = ['pix', 'debit', 'cash', 'boleto', 'cre
 
 export const PaymentModal: React.FC<PaymentModalProps> = ({
   entry,
+  creditCards,
   onClose,
   onRegisterPayment,
   onRemovePayment,
 }) => {
+  const cardOptions = useMemo(() => {
+    const names = creditCards && creditCards.length > 0 ? creditCards.map((c) => c.name) : DEFAULT_CREDIT_CARDS.filter((c) => c !== 'Outro cartão');
+    return [...names, 'Outro cartão'];
+  }, [creditCards]);
+
   const [amountInput, setAmountInput] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('pix');
-  const [cardChoice, setCardChoice] = useState<string>(DEFAULT_CREDIT_CARDS[0]!);
+  const [cardChoice, setCardChoice] = useState<string>(cardOptions[0]!);
   const [customCardName, setCustomCardName] = useState('');
   const [installments, setInstallments] = useState<number>(1);
   const [startNextMonth, setStartNextMonth] = useState<boolean>(false);
@@ -38,14 +45,14 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     const defaultVal = remaining > 0 ? remaining : entry.amount;
     setAmountInput(formatInputCurrency(defaultVal));
     setMethod(entry.paymentMethod ?? 'pix');
-    if (entry.creditCardName && DEFAULT_CREDIT_CARDS.includes(entry.creditCardName)) {
+    if (entry.creditCardName && cardOptions.includes(entry.creditCardName)) {
       setCardChoice(entry.creditCardName);
       setCustomCardName('');
     } else if (entry.creditCardName) {
       setCardChoice('Outro cartão');
       setCustomCardName(entry.creditCardName);
     } else {
-      setCardChoice(DEFAULT_CREDIT_CARDS[0]!);
+      setCardChoice(cardOptions[0]!);
       setCustomCardName('');
     }
     setInstallments(1);
@@ -53,7 +60,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     setPayDate(getTodayISO());
     setNote('');
     setErrorMsg('');
-  }, [entry]);
+  }, [entry, cardOptions]);
 
   if (!entry) return null;
 
@@ -232,7 +239,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   value={cardChoice}
                   onChange={(e) => setCardChoice(e.target.value)}
                 >
-                  {DEFAULT_CREDIT_CARDS.map((card) => (
+                  {cardOptions.map((card) => (
                     <option key={card} value={card}>
                       {card}
                     </option>

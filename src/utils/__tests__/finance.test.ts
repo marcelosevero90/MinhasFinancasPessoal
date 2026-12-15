@@ -4,15 +4,18 @@ import {
   addCardPurchase,
   createInitialAppData,
   deleteCardPurchase,
+  deleteCreditCard,
   exportBackupJSON,
   exportMonthCSV,
   exportYearCSV,
+  getCreditCards,
   listMonthRange,
   parseBackupJSON,
   quickTogglePaid,
   registerPayment,
   removePaymentRecord,
   replicateValues,
+  saveCreditCard,
   saveEntryWithInstallments,
   updateCardBillBaseAmount,
 } from '../../services/storage';
@@ -36,8 +39,8 @@ describe('Itens padrão da planilha', () => {
 
     const sum2612 = calculateSummary(data.months['2026-12']!);
     expect(sum2612.totalIncome).toBe(18340);
-    expect(sum2612.totalExpense).toBe(18707);
-    expect(sum2612.balance).toBe(-367);
+    expect(sum2612.totalExpense).toBe(18694.45);
+    expect(sum2612.balance).toBe(-354.45);
 
     const sum2701 = calculateSummary(data.months['2027-01']!);
     expect(sum2701.totalIncome).toBe(17715);
@@ -305,7 +308,7 @@ describe('Aba de Cartões — Lançamentos dia a dia somando nas despesas', () =
     let data = createInitialAppData(monthKey, true);
 
     const initialSummary = calculateSummary(data.months[monthKey]!);
-    expect(initialSummary.totalExpense).toBe(18707);
+    expect(initialSummary.totalExpense).toBe(18694.45);
     const santanderBefore = data.months[monthKey]!.entries.find((e) => e.templateId === 'tpl-santander-cartao')!;
     expect(santanderBefore.amount).toBe(3173);
 
@@ -322,7 +325,7 @@ describe('Aba de Cartões — Lançamentos dia a dia somando nas despesas', () =
     const santanderAfter1 = data.months[monthKey]!.entries.find((e) => e.templateId === 'tpl-santander-cartao')!;
     expect(santanderAfter1.baseAmount).toBe(3173);
     expect(santanderAfter1.amount).toBe(3323);
-    expect(calculateSummary(data.months[monthKey]!).totalExpense).toBe(18857);
+    expect(calculateSummary(data.months[monthKey]!).totalExpense).toBe(18844.45);
 
     // Lança compra parcelada de R$ 300,00 em 3x no Nubank (R$ 100/mês em 12/2026, 01/2027, 02/2027)
     data = addCardPurchase(data, monthKey, {
@@ -337,7 +340,7 @@ describe('Aba de Cartões — Lançamentos dia a dia somando nas despesas', () =
     expect(data.months['2026-12']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(100);
     expect(data.months['2027-01']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(100);
     expect(data.months['2027-02']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(100);
-    expect(calculateSummary(data.months[monthKey]!).totalExpense).toBe(18957);
+    expect(calculateSummary(data.months[monthKey]!).totalExpense).toBe(18944.45);
 
     // Ajusta saldo base do Santander para 0 e mantém os R$ 150 do gasto diário
     data = updateCardBillBaseAmount(data, monthKey, 'tpl-santander-cartao', 0);
@@ -349,5 +352,58 @@ describe('Aba de Cartões — Lançamentos dia a dia somando nas despesas', () =
     expect(data.months['2026-12']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(0);
     expect(data.months['2027-01']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(0);
     expect(data.months['2027-02']!.entries.find((e) => e.templateId === 'tpl-nubank')!.amount).toBe(0);
+  });
+
+  it('permite criar, alterar e excluir cartões de crédito (ex.: Itaú)', () => {
+    const monthKey = '2026-12';
+    let data = createInitialAppData(monthKey, true);
+    const initialCount = getCreditCards(data).length;
+
+    // Criar cartão Itaú
+    data = saveCreditCard(data, { name: 'Itaú', shortName: 'Itaú', color: '#ea580c' }, monthKey);
+    const cardsAfterCreate = getCreditCards(data);
+    expect(cardsAfterCreate).toHaveLength(initialCount + 1);
+    const itauCard = cardsAfterCreate.find((c) => c.name === 'Itaú')!;
+    expect(itauCard).toBeDefined();
+    expect(data.months[monthKey]!.entries.some((e) => e.templateId === itauCard.templateId)).toBe(true);
+
+    // Lançar compra no cartão Itaú
+    data = addCardPurchase(data, monthKey, {
+      cardTemplateId: itauCard.templateId,
+      description: 'Supermercado Itaú',
+      date: '2026-12-14',
+      amount: 250,
+      categoryId: 'moradia',
+    });
+    expect(data.months[monthKey]!.entries.find((e) => e.templateId === itauCard.templateId)!.amount).toBe(250);
+
+    // Alterar nome e cor do cartão Itaú -> Itaú Black
+    data = saveCreditCard(
+      data,
+      { templateId: itauCard.templateId, name: 'Itaú Black', shortName: 'Itaú', color: '#111827' },
+      monthKey,
+    );
+    const renamed = getCreditCards(data).find((c) => c.templateId === itauCard.templateId)!;
+    expect(renamed.name).toBe('Itaú Black');
+    expect(renamed.color).toBe('#111827');
+    expect(data.months[monthKey]!.entries.find((e) => e.templateId === itauCard.templateId)!.name).toBe('Itaú Black');
+    expect(data.months[monthKey]!.cardPurchases!.find((p) => p.cardTemplateId === itauCard.templateId)!.cardName).toBe('Itaú Black');
+
+    // Excluir cartão Itaú Black
+    data = deleteCreditCard(data, itauCard.templateId);
+    expect(getCreditCards(data).some((c) => c.templateId === itauCard.templateId)).toBe(false);
+    expect(data.months[monthKey]!.entries.some((e) => e.templateId === itauCard.templateId)).toBe(false);
+    expect(data.months[monthKey]!.cardPurchases!.some((p) => p.cardTemplateId === itauCard.templateId)).toBe(false);
+  });
+
+  it('carrega todos os 36 lançamentos da fatura Sicredi de dezembro/2026 totalizando R$ 2.960,45', () => {
+    const data = createInitialAppData('2026-12', true);
+    const dec = data.months['2026-12']!;
+    const sicrediPurchases = (dec.cardPurchases ?? []).filter((p) => p.cardTemplateId === 'tpl-sicredi-cartao');
+    expect(sicrediPurchases).toHaveLength(36);
+
+    const sicrediEntry = dec.entries.find((e) => e.templateId === 'tpl-sicredi-cartao')!;
+    expect(sicrediEntry.amount).toBe(2960.45);
+    expect(sicrediEntry.baseAmount).toBe(0);
   });
 });

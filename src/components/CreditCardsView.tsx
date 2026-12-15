@@ -1,32 +1,52 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CreditCard,
+  Pencil,
   Plus,
   Receipt,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
-import { CATEGORY_MAP, CREDIT_CARD_ACCOUNTS, EXPENSE_CATEGORIES } from '../data/categories';
-import { AddCardPurchaseInput } from '../services/storage';
-import { CardPurchase, MonthData, MonthEntry } from '../types/finance';
+import { CATEGORY_MAP, EXPENSE_CATEGORIES } from '../data/categories';
+import { AddCardPurchaseInput, SaveCreditCardInput } from '../services/storage';
+import { CardPurchase, CreditCardAccount, MonthData, MonthEntry } from '../types/finance';
 import { getEffectivePaidAmount, getRemainingAmount } from '../utils/calculations';
 import { formatBRL, formatDateBR, formatInputCurrency, getTodayISO, parseBRL, roundMoney } from '../utils/currency';
+import { NativeDialog } from './NativeDialog';
+
+const CARD_COLOR_PRESETS = [
+  '#ea580c', // Laranja (Itaú)
+  '#dc2626', // Vermelho (Santander)
+  '#eab308', // Amarelo (BB)
+  '#16a34a', // Verde (Sicredi)
+  '#8b5cf6', // Roxo (Nubank)
+  '#2563eb', // Azul
+  '#0d9488', // Teal
+  '#ec4899', // Rosa
+];
 
 interface CreditCardsViewProps {
   monthData: MonthData;
+  creditCards: CreditCardAccount[];
   onAddPurchase: (input: AddCardPurchaseInput) => void;
   onDeletePurchase: (purchaseId: string, deleteFutureInstallments: boolean) => void;
   onSetBillBase: (cardTemplateId: string, baseAmount: number) => void;
+  onSaveCard: (input: SaveCreditCardInput) => void;
+  onDeleteCard: (cardTemplateId: string, cardName: string) => void;
   onQuickTogglePaid: (entryId: string) => void;
   onOpenPaymentModal: (entry: MonthEntry) => void;
 }
 
 export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   monthData,
+  creditCards,
   onAddPurchase,
   onDeletePurchase,
   onSetBillBase,
+  onSaveCard,
+  onDeleteCard,
   onQuickTogglePaid,
   onOpenPaymentModal,
 }) => {
@@ -34,7 +54,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
 
   // Formulário rápido de lançamento dia a dia
-  const [cardTemplateId, setCardTemplateId] = useState<string>(CREDIT_CARD_ACCOUNTS[0]!.templateId);
+  const [cardTemplateId, setCardTemplateId] = useState<string>(creditCards[0]?.templateId ?? '');
   const [description, setDescription] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [date, setDate] = useState<string>(() => getTodayISO());
@@ -50,13 +70,72 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   // Confirmação de exclusão de compra parcelada
   const [deletingPurchase, setDeletingPurchase] = useState<CardPurchase | null>(null);
 
+  // Modal de criar/alterar cartão
+  const [cardModalOpen, setCardModalOpen] = useState(false);
+  const [editingCard, setEditingCard] = useState<CreditCardAccount | null>(null);
+  const [cardNameDraft, setCardNameDraft] = useState('');
+  const [cardShortDraft, setCardShortDraft] = useState('');
+  const [cardColorDraft, setCardColorDraft] = useState(CARD_COLOR_PRESETS[0]!);
+  const [cardFormError, setCardFormError] = useState('');
+
+  // Modal de confirmação de exclusão de cartão
+  const [deletingCard, setDeletingCard] = useState<CreditCardAccount | null>(null);
+
+  useEffect(() => {
+    if (creditCards.length === 0) {
+      setCardTemplateId('');
+      setSelectedCardFilter('all');
+      return;
+    }
+    if (!creditCards.some((c) => c.templateId === cardTemplateId)) {
+      setCardTemplateId(creditCards[0]!.templateId);
+    }
+    if (selectedCardFilter !== 'all' && !creditCards.some((c) => c.templateId === selectedCardFilter)) {
+      setSelectedCardFilter('all');
+    }
+  }, [creditCards, cardTemplateId, selectedCardFilter]);
+
+  const openNewCardModal = () => {
+    setEditingCard(null);
+    setCardNameDraft('');
+    setCardShortDraft('');
+    setCardColorDraft(CARD_COLOR_PRESETS[0]!);
+    setCardFormError('');
+    setCardModalOpen(true);
+  };
+
+  const openEditCardModal = (card: CreditCardAccount) => {
+    setEditingCard(card);
+    setCardNameDraft(card.name);
+    setCardShortDraft(card.shortName);
+    setCardColorDraft(card.color);
+    setCardFormError('');
+    setCardModalOpen(true);
+  };
+
+  const handleSaveCardSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = cardNameDraft.trim();
+    if (!trimmedName) {
+      setCardFormError('Informe o nome do cartão (ex.: Itaú, Nubank).');
+      return;
+    }
+    onSaveCard({
+      templateId: editingCard?.templateId,
+      name: trimmedName,
+      shortName: cardShortDraft.trim() || trimmedName,
+      color: cardColorDraft,
+    });
+    setCardModalOpen(false);
+  };
+
   const cardSummaries = useMemo(() => {
     const purchases = monthData.cardPurchases ?? [];
-    return CREDIT_CARD_ACCOUNTS.map((card) => {
+    return creditCards.map((card) => {
       const billEntry = monthData.entries.find((e) => e.templateId === card.templateId);
       const cardPurchases = purchases.filter((p) => p.cardTemplateId === card.templateId);
       const purchasesTotal = roundMoney(
-        cardPurchases.reduce((acc, p) => acc + Math.max(0, p.amount), 0),
+        Math.max(0, cardPurchases.reduce((acc, p) => acc + p.amount, 0)),
       );
       const total = billEntry ? billEntry.amount : purchasesTotal;
       const baseAmount = billEntry
@@ -77,7 +156,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         remaining,
       };
     });
-  }, [monthData.entries, monthData.cardPurchases]);
+  }, [monthData.entries, monthData.cardPurchases, creditCards]);
 
   const totalBills = useMemo(
     () => roundMoney(cardSummaries.reduce((acc, s) => acc + s.total, 0)),
@@ -110,6 +189,10 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
 
   const handleAddPurchase = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!cardTemplateId) {
+      setFormError('Cadastre um cartão antes de lançar um gasto.');
+      return;
+    }
     if (!description.trim()) {
       setFormError('Informe o que foi comprado (ex.: Mercado, Posto).');
       return;
@@ -183,11 +266,15 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 value={cardTemplateId}
                 onChange={(e) => setCardTemplateId(e.target.value)}
               >
-                {CREDIT_CARD_ACCOUNTS.map((c) => (
-                  <option key={c.templateId} value={c.templateId}>
-                    {c.name}
-                  </option>
-                ))}
+                {creditCards.length === 0 ? (
+                  <option value="">Nenhum cartão cadastrado</option>
+                ) : (
+                  creditCards.map((c) => (
+                    <option key={c.templateId} value={c.templateId}>
+                      {c.name}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -296,8 +383,30 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         </form>
       </section>
 
-      {/* Cards de Faturas dos 5 Cartões */}
+      {/* Cards de Faturas dos Cartões + Gerenciamento */}
       <section aria-label="Faturas por cartão">
+        <div className="card-header" style={{ marginBlockEnd: '0.65rem' }}>
+          <h2 className="card-title">
+            <CreditCard size={18} className="text-credit" />
+            <span>Meus cartões ({creditCards.length})</span>
+          </h2>
+          <button type="button" className="btn btn-sm btn-soft-primary" onClick={openNewCardModal}>
+            <Plus size={15} />
+            <span>Novo cartão</span>
+          </button>
+        </div>
+
+        {creditCards.length === 0 ? (
+          <div className="card" style={{ textAlign: 'center', padding: '1.25rem' }}>
+            <p style={{ margin: '0 0 0.65rem', color: 'var(--text-soft)', fontSize: '0.9rem' }}>
+              Nenhum cartão cadastrado ainda. Clique em "Novo cartão" para adicionar (ex.: Itaú).
+            </p>
+            <button type="button" className="btn btn-sm btn-primary" onClick={openNewCardModal}>
+              <Plus size={15} />
+              <span>Criar primeiro cartão</span>
+            </button>
+          </div>
+        ) : (
         <div className="credit-cards-grid">
           {cardSummaries.map(({ card, billEntry, total, baseAmount, purchasesTotal, purchasesCount, paid }) => {
             const isSelected = selectedCardFilter === card.templateId;
@@ -321,29 +430,51 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     <span>{card.name}</span>
                   </button>
 
-                  {billEntry && (
-                    <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className="status-toggle-btn"
-                        data-status={billEntry.status}
-                        onClick={() => onQuickTogglePaid(billEntry.id)}
-                        aria-label={isPaid ? `Desfazer baixa da fatura ${card.name}` : `Dar baixa total na fatura ${card.name}`}
-                        title={isPaid ? 'Fatura paga — clique para reabrir' : 'Dar baixa total (100%)'}
-                      >
-                        <Check size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-soft-primary"
-                        onClick={() => onOpenPaymentModal(billEntry)}
-                        aria-label={`Dar baixa na fatura ${card.name}`}
-                        title="Dar baixa parcial ou total"
-                      >
-                        <Receipt size={14} />
-                      </button>
-                    </div>
-                  )}
+                  <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ padding: '0.25rem 0.4rem', minHeight: '28px' }}
+                      onClick={() => openEditCardModal(card)}
+                      aria-label={`Alterar cartão ${card.name}`}
+                      title="Alterar cartão"
+                    >
+                      <Pencil size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-soft-danger"
+                      style={{ padding: '0.25rem 0.4rem', minHeight: '28px' }}
+                      onClick={() => setDeletingCard(card)}
+                      aria-label={`Excluir cartão ${card.name}`}
+                      title="Excluir cartão"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                    {billEntry && (
+                      <>
+                        <button
+                          type="button"
+                          className="status-toggle-btn"
+                          data-status={billEntry.status}
+                          onClick={() => onQuickTogglePaid(billEntry.id)}
+                          aria-label={isPaid ? `Desfazer baixa da fatura ${card.name}` : `Dar baixa total na fatura ${card.name}`}
+                          title={isPaid ? 'Fatura paga — clique para reabrir' : 'Dar baixa total (100%)'}
+                        >
+                          <Check size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-soft-primary"
+                          onClick={() => onOpenPaymentModal(billEntry)}
+                          aria-label={`Dar baixa na fatura ${card.name}`}
+                          title="Dar baixa parcial ou total"
+                        >
+                          <Receipt size={14} />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.4rem' }}>
@@ -408,6 +539,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
             );
           })}
         </div>
+        )}
       </section>
 
       {/* Lista de gastos dia a dia */}
@@ -511,10 +643,14 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                           {p.installmentNumber}/{p.installments}
                         </span>
                       )}
+                      {p.notes && <span className="badge">{p.notes}</span>}
                     </div>
                   </div>
 
-                  <strong style={{ fontVariantNumeric: 'tabular-nums', fontSize: '0.92rem' }}>
+                  <strong
+                    className={p.amount < 0 ? 'text-success' : undefined}
+                    style={{ fontVariantNumeric: 'tabular-nums', fontSize: '0.92rem' }}
+                  >
                     {formatBRL(p.amount)}
                   </strong>
 
@@ -539,6 +675,155 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           </ul>
         )}
       </section>
+      {/* Modal de Criar / Alterar Cartão */}
+      <NativeDialog
+        open={cardModalOpen}
+        onClose={() => setCardModalOpen(false)}
+        labelledBy="card-modal-title"
+      >
+        <div className="dialog-head">
+          <h2 id="card-modal-title" className="dialog-title">
+            {editingCard ? `Alterar cartão: ${editingCard.name}` : 'Novo cartão de crédito'}
+          </h2>
+          <button
+            type="button"
+            className="btn btn-icon"
+            onClick={() => setCardModalOpen(false)}
+            aria-label="Fechar janela"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveCardSubmit} noValidate>
+          <div className="dialog-body">
+            <div className="form-field">
+              <label htmlFor="card-name-input" className="form-label">Nome do cartão *</label>
+              <input
+                id="card-name-input"
+                type="text"
+                className="input"
+                placeholder="Ex.: Itaú, Itaú Black, C6..."
+                value={cardNameDraft}
+                autoFocus
+                onChange={(e) => {
+                  setCardNameDraft(e.target.value);
+                  if (cardFormError) setCardFormError('');
+                }}
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="card-short-input" className="form-label">Apelido curto (opcional)</label>
+              <input
+                id="card-short-input"
+                type="text"
+                className="input"
+                placeholder="Ex.: Itaú"
+                value={cardShortDraft}
+                onChange={(e) => setCardShortDraft(e.target.value)}
+              />
+            </div>
+
+            <div className="form-field">
+              <span className="form-label">Cor de identificação</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+                {CARD_COLOR_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setCardColorDraft(preset)}
+                    aria-label={`Selecionar cor ${preset}`}
+                    aria-pressed={cardColorDraft.toLowerCase() === preset.toLowerCase()}
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: '999px',
+                      background: preset,
+                      border: cardColorDraft.toLowerCase() === preset.toLowerCase()
+                        ? '3px solid var(--text)'
+                        : '2px solid transparent',
+                      cursor: 'pointer',
+                    }}
+                  />
+                ))}
+                <input
+                  type="color"
+                  aria-label="Escolher outra cor"
+                  value={cardColorDraft}
+                  onChange={(e) => setCardColorDraft(e.target.value)}
+                  style={{ width: '32px', height: '28px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                />
+              </div>
+            </div>
+
+            {cardFormError && (
+              <div className="text-danger" role="alert" style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+                {cardFormError}
+              </div>
+            )}
+          </div>
+
+          <div className="dialog-foot">
+            <button type="button" className="btn" onClick={() => setCardModalOpen(false)}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn-primary">
+              {editingCard ? 'Salvar alterações' : 'Criar cartão'}
+            </button>
+          </div>
+        </form>
+      </NativeDialog>
+
+      {/* Modal de Confirmação de Exclusão de Cartão */}
+      <NativeDialog
+        open={Boolean(deletingCard)}
+        onClose={() => setDeletingCard(null)}
+        labelledBy="delete-card-title"
+      >
+        <div className="dialog-head">
+          <h2 id="delete-card-title" className="dialog-title">
+            Excluir cartão?
+          </h2>
+          <button
+            type="button"
+            className="btn btn-icon"
+            onClick={() => setDeletingCard(null)}
+            aria-label="Fechar janela"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="dialog-body">
+          <p style={{ margin: 0, fontSize: '0.92rem' }}>
+            Tem certeza que deseja excluir o cartão <strong>{deletingCard?.name}</strong>? Os lançamentos de fatura e compras vinculados a este cartão também serão removidos.
+          </p>
+        </div>
+
+        <div className="dialog-foot">
+          <button
+            type="button"
+            className="btn"
+            autoFocus
+            onClick={() => setDeletingCard(null)}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={() => {
+              if (deletingCard) {
+                onDeleteCard(deletingCard.templateId, deletingCard.name);
+                setDeletingCard(null);
+              }
+            }}
+          >
+            Excluir cartão
+          </button>
+        </div>
+      </NativeDialog>
     </div>
   );
 };
