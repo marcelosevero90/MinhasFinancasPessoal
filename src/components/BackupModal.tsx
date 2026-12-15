@@ -1,5 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { CalendarRange, Copy, Download, FileSpreadsheet, RotateCcw, Trash, Upload, X } from 'lucide-react';
+import { CalendarRange, CloudUpload, Copy, Download, FileSpreadsheet, Link2, RotateCcw, Trash, Upload, X } from 'lucide-react';
+import {
+  APPS_SCRIPT_TEMPLATE,
+  loadGoogleSheetsConfig,
+  saveGoogleSheetsConfig,
+  syncToGoogleSheets,
+} from '../services/googleSheetsSync';
 import { exportBackupJSON, exportMonthCSV, parseBackupJSON } from '../services/storage';
 import { AppData, MonthData } from '../types/finance';
 import { formatMonthLabel } from '../utils/currency';
@@ -48,6 +54,45 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   const [error, setError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmReloadSeed, setConfirmReloadSeed] = useState(false);
+
+  const [sheetsConfig, setSheetsConfig] = useState(() => loadGoogleSheetsConfig());
+  const [showSheetsConfig, setShowSheetsConfig] = useState(() => !loadGoogleSheetsConfig().webAppUrl);
+  const [syncingSheets, setSyncingSheets] = useState(false);
+  const [sheetsError, setSheetsError] = useState('');
+
+  const handleSaveSheetsConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveGoogleSheetsConfig(sheetsConfig);
+    setSheetsError('');
+    if (sheetsConfig.webAppUrl.trim()) {
+      setShowSheetsConfig(false);
+      onNotify('Conexão com Google Sheets salva!');
+    } else {
+      onNotify('URL do Google Sheets removida.');
+    }
+  };
+
+  const handleSyncSheets = async () => {
+    setSheetsError('');
+    setSyncingSheets(true);
+    try {
+      const res = await syncToGoogleSheets(sheetsConfig, appData);
+      onNotify(`Planilha atualizada! ${res.monthsCount} meses (${res.rowsCount} linhas) replicados.`);
+    } catch (err) {
+      setSheetsError(err instanceof Error ? err.message : 'Erro ao replicar para a planilha.');
+    } finally {
+      setSyncingSheets(false);
+    }
+  };
+
+  const handleCopyAppsScript = async () => {
+    try {
+      await navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE);
+      onNotify('Código do Apps Script copiado! Cole em Extensões > Apps Script na planilha.');
+    } catch {
+      setSheetsError('Não foi possível copiar automaticamente. Verifique as permissões do navegador.');
+    }
+  };
 
   const handleExportJSON = () => {
     const content = exportBackupJSON(appData);
@@ -147,6 +192,90 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             {error}
           </div>
         )}
+
+        <hr style={{ border: 0, borderTop: '1px solid var(--border)', width: '100%', margin: '0.25rem 0' }} />
+
+        {/* Sincronização com Google Sheets */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+              <CloudUpload size={17} className="text-primary" />
+              <span>Google Sheets (Todo o Período)</span>
+            </strong>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setShowSheetsConfig((v) => !v)}
+            >
+              <Link2 size={14} />
+              <span>{showSheetsConfig ? 'Ocultar parâmetros' : 'Parâmetros de conexão'}</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={syncingSheets || !sheetsConfig.webAppUrl.trim()}
+            onClick={() => void handleSyncSheets()}
+          >
+            <CloudUpload size={17} />
+            <span>{syncingSheets ? 'Replicando para Planilha...' : 'Replicar Todo o Período para Planilha'}</span>
+          </button>
+
+          {showSheetsConfig && (
+            <form
+              onSubmit={handleSaveSheetsConfig}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.5rem',
+                padding: '0.75rem',
+                background: 'var(--surface-muted)',
+                borderRadius: 'var(--radius-sm)',
+              }}
+            >
+              <div className="form-field">
+                <label htmlFor="gsheets-url" className="form-label">URL do Web App (Apps Script)</label>
+                <input
+                  id="gsheets-url"
+                  type="url"
+                  className="input"
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  value={sheetsConfig.webAppUrl}
+                  onChange={(e) => setSheetsConfig((prev) => ({ ...prev, webAppUrl: e.target.value }))}
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="gsheets-token" className="form-label">Token secreto (opcional)</label>
+                <input
+                  id="gsheets-token"
+                  type="password"
+                  className="input"
+                  placeholder="Igual ao SECRET_TOKEN do script"
+                  value={sheetsConfig.token}
+                  onChange={(e) => setSheetsConfig((prev) => ({ ...prev, token: e.target.value }))}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                <button type="submit" className="btn btn-sm btn-primary">
+                  Salvar conexão
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => void handleCopyAppsScript()}>
+                  <Copy size={13} />
+                  <span>Copiar código Apps Script</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {sheetsError && (
+            <div className="text-danger" role="alert" style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+              {sheetsError}
+            </div>
+          )}
+        </div>
 
         <hr style={{ border: 0, borderTop: '1px solid var(--border)', width: '100%', margin: '0.25rem 0' }} />
 
