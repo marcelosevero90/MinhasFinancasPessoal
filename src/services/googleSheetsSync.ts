@@ -144,19 +144,21 @@ export async function syncToGoogleSheets(
   const payload = buildSheetsSyncPayload(appData, config.token);
   const response = await fetch(url, {
     method: 'POST',
+    mode: 'no-cors',
     headers: {
       'Content-Type': 'text/plain;charset=utf-8',
     },
     body: JSON.stringify(payload),
   });
 
-  if (!response.ok) {
-    throw new Error(`Falha ao enviar para a planilha (HTTP ${response.status}).`);
-  }
-
-  const result = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-  if (result.ok === false) {
-    throw new Error(result.error || 'O Apps Script recusou a sincronização.');
+  if (response.type !== 'opaque') {
+    if (!response.ok) {
+      throw new Error(`Falha ao enviar para a planilha (HTTP ${response.status}).`);
+    }
+    const result = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (result.ok === false) {
+      throw new Error(result.error || 'O Apps Script recusou a sincronização.');
+    }
   }
 
   return {
