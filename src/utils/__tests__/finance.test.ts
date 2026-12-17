@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TEMPLATES } from '../../data/defaultItems';
+import { buildFinancialContext } from '../../services/deepseek';
 import {
   addCardPurchase,
   createInitialAppData,
@@ -431,5 +432,67 @@ describe('Aba de Cartões — Lançamentos dia a dia somando nas despesas', () =
     expect(projection.rows[4]!.simulatedExpenseDelta).toBe(0);
     expect(projection.totalSimulatedExpense).toBe(3000);
     expect(projection.finalCumulativeSimulated).toBeCloseTo(projection.finalCumulativeBase - 3000, 2);
+  });
+});
+
+describe('Contexto analítico do Chat IA (DeepSeek)', () => {
+  it('inclui os valores exatos da conta de Luz nos meses 11 e 12 na consulta direcionada', () => {
+    const data = createInitialAppData('2026-12', true);
+    const summary = calculateSummary(data.months['2026-12']!);
+    const cards = getCreditCards(data);
+
+    const ctx = buildFinancialContext(
+      data,
+      '2026-12',
+      summary,
+      cards,
+      [],
+      'qual o valor da conta de luz do mes 11 e 12?',
+    );
+
+    expect(ctx).toContain('CONSULTA DIRECIONADA À PERGUNTA DO USUÁRIO:');
+    expect(ctx).toContain('2026-11');
+    expect(ctx).toContain('2026-12');
+    expect(ctx).toContain('Luz: R$ 0,00 (sem valor lançado neste mês)');
+    expect(ctx).toContain('44,00');
+  });
+
+  it('encontra compras específicas no cartão Sicredi em dezembro (Sams / Shellbox)', () => {
+    const data = createInitialAppData('2026-12', true);
+    const summary = calculateSummary(data.months['2026-12']!);
+    const cards = getCreditCards(data);
+
+    const ctx = buildFinancialContext(
+      data,
+      '2026-12',
+      summary,
+      cards,
+      [],
+      'quanto gastei no Sams ou Shellbox no Sicredi em dezembro?',
+    );
+
+    expect(ctx).toContain('Sams Joinville Am 4672');
+    expect(ctx).toContain('626,73');
+    expect(ctx).toContain('Mp Shellbox');
+    expect(ctx).toContain('277,09');
+  });
+
+  it('consulta valores de outros anos quando o mês e ano são informados (Impostos jan/2027)', () => {
+    const data = createInitialAppData('2026-12', true);
+    const summary = calculateSummary(data.months['2026-12']!);
+    const cards = getCreditCards(data);
+
+    const ctx = buildFinancialContext(
+      data,
+      '2026-12',
+      summary,
+      cards,
+      [],
+      'qual o valor de impostos em janeiro de 2027?',
+    );
+
+    expect(ctx).toContain('2027-01');
+    expect(ctx).toContain('Impostos');
+    expect(ctx).toContain('6.000,00');
   });
 });

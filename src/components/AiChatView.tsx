@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Bot, KeyRound, Send, Sparkles, Trash2, User } from 'lucide-react';
 import {
   buildFinancialContext,
@@ -21,9 +21,9 @@ interface AiChatViewProps {
 }
 
 const QUICK_PROMPTS = [
+  'Qual o valor da conta de Luz nos meses 11 e 12?',
   'Analise meu orçamento deste mês e me dê 3 dicas práticas.',
   'Se eu fizer uma compra de R$ 2.400 em 12x no cartão, como ficam os próximos meses?',
-  'Como posso reduzir o peso dos cartões e empréstimos no meu orçamento?',
   'Qual é o melhor mês futuro para eu assumir uma nova parcela?',
 ];
 
@@ -44,11 +44,6 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const listEndRef = useRef<HTMLDivElement>(null);
-
-  const financialContext = useMemo(
-    () => buildFinancialContext(appData, selectedMonth, summary, creditCards, simulatedPlans),
-    [appData, selectedMonth, summary, creditCards, simulatedPlans],
-  );
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -85,7 +80,19 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     setLoading(true);
 
     try {
-      const reply = await sendDeepSeekMessage(apiKey, nextMessages, financialContext);
+      const recentUserContext = [
+        ...messages.filter((m) => m.role === 'user').slice(-1).map((m) => m.content),
+        text,
+      ].join(' | ');
+      const dynamicContext = buildFinancialContext(
+        appData,
+        selectedMonth,
+        summary,
+        creditCards,
+        simulatedPlans,
+        recentUserContext,
+      );
+      const reply = await sendDeepSeekMessage(apiKey, nextMessages, dynamicContext);
       setMessages((prev) => [...prev, { role: 'assistant', content: reply }]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Falha ao consultar a IA DeepSeek.');
@@ -105,7 +112,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               <span>Consultor Financeiro IA (DeepSeek)</span>
             </h2>
             <p style={{ margin: '0.25rem 0 0', fontSize: '0.84rem', color: 'var(--text-soft)' }}>
-              Conectado aos seus números reais de {formatMonthLabel(selectedMonth)}, faturas de cartão e projeção futura.
+              Conectado a todos os meses, lançamentos e compras de cartão salvos (mês atual: {formatMonthLabel(selectedMonth)}).
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
