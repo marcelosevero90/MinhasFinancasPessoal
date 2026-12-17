@@ -365,6 +365,19 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
             </div>
           </div>
         )}
+
+        <p
+          style={{
+            margin: '0.25rem 0 0',
+            paddingTop: '0.65rem',
+            borderTop: '1px solid var(--border)',
+            fontSize: '0.76rem',
+            color: 'var(--text-soft)',
+          }}
+        >
+          Projeto Firebase: <strong>minhas-financas-severo</strong> • Conta vinculada:{' '}
+          <strong>caic.cinema.app@gmail.com</strong>
+        </p>
       </div>
     </NativeDialog>
   );

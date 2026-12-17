@@ -35,3 +35,9 @@ npm run build
 ## Deploy na Vercel
 
 O projeto já inclui `vercel.json` configurado para SPA. Basta importar o repositório no painel da Vercel com o preset **Vite** e clicar em **Deploy**.
+
+## Firebase / Nuvem
+
+- **Projeto Firebase:** `minhas-financas-severo`
+- **Conta Google vinculada no Firebase Console:** `caic.cinema.app@gmail.com`
+- **Recursos:** Firebase Authentication (E-mail/Senha) e Cloud Firestore (`southamerica-east1`) com regras em `firestore.rules`.
