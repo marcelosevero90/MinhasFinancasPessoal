@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileSpreadsheet, Printer } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, CreditCard, FileSpreadsheet, Printer } from 'lucide-react';
 import { CATEGORY_MAP } from '../data/categories';
 import { exportMonthCSV, exportYearCSV } from '../services/storage';
-import { AppData, FinancialSummary, MonthData } from '../types/finance';
+import { AppData, CreditCardAccount, FinancialSummary, MonthData } from '../types/finance';
 import {
   calculateAnnualReport,
   calculatePaymentMethodBreakdown,
@@ -14,6 +14,7 @@ interface ReportViewProps {
   appData: AppData;
   currentMonth: MonthData;
   summary: FinancialSummary;
+  creditCards?: CreditCardAccount[];
   onSelectMonth: (monthKey: string) => void;
   onNotify: (msg: string) => void;
 }
@@ -36,6 +37,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
   appData,
   currentMonth,
   summary,
+  creditCards,
   onSelectMonth,
   onNotify,
 }) => {
@@ -43,14 +45,18 @@ export const ReportView: React.FC<ReportViewProps> = ({
   const [scope, setScope] = useState<ReportScope>('monthly');
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
 
+  useEffect(() => {
+    setSelectedYear(currentYear);
+  }, [currentYear]);
+
   const annualReport = useMemo(
     () => calculateAnnualReport(appData, selectedYear),
     [appData, selectedYear],
   );
 
   const paymentBreakdown = useMemo(
-    () => calculatePaymentMethodBreakdown(currentMonth),
-    [currentMonth],
+    () => calculatePaymentMethodBreakdown(currentMonth, creditCards),
+    [currentMonth, creditCards],
   );
 
   const topExpenses = useMemo(
@@ -313,6 +319,43 @@ export const ReportView: React.FC<ReportViewProps> = ({
               )}
             </section>
           </div>
+
+          {/* Faturas de Cartão no Mês */}
+          {summary.creditCardByCard.length > 0 && (
+            <section className="card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <CreditCard size={18} className="text-credit" />
+                  <span>Faturas de Cartão no Mês</span>
+                </h2>
+                <strong className="text-credit">{formatBRL(summary.creditCardTotal)}</strong>
+              </div>
+              <div className="kpi-grid">
+                {summary.creditCardByCard.map((card) => (
+                  <div
+                    key={card.cardName}
+                    style={{
+                      background: 'var(--surface-muted)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-sm)',
+                      padding: '0.8rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.25rem',
+                    }}
+                  >
+                    <span style={{ fontWeight: 700, fontSize: '0.92rem' }}>{card.cardName}</span>
+                    <span className="text-credit" style={{ fontSize: '1.1rem', fontWeight: 800 }}>
+                      {formatBRL(card.total)}
+                    </span>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-soft)' }}>
+                      {card.count} lançamento(s) • Já pago: {formatBRL(card.paid)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </>
       ) : (
         <>

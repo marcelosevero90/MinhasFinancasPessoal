@@ -1123,7 +1123,7 @@ export interface SaveCreditCardInput {
 export function saveCreditCard(
   data: AppData,
   input: SaveCreditCardInput,
-  currentMonthKey?: string,
+  _currentMonthKey?: string,
 ): AppData {
   const name = input.name.trim();
   if (!name) return data;
@@ -1183,13 +1183,14 @@ export function saveCreditCard(
     isRecurring: true,
   };
 
-  let nextMonths = { ...data.months };
-  if (currentMonthKey && nextMonths[currentMonthKey]) {
-    const month = nextMonths[currentMonthKey]!;
-    if (!month.entries.some((e) => e.templateId === templateId)) {
-      nextMonths[currentMonthKey] = {
-        ...month,
-        entries: [...month.entries, createEntryFromTemplate(newTemplate)],
+  const nextMonths: Record<string, MonthData> = {};
+  for (const [mKey, mData] of Object.entries(data.months)) {
+    if (mData.entries.some((e) => e.templateId === templateId)) {
+      nextMonths[mKey] = mData;
+    } else {
+      nextMonths[mKey] = {
+        ...mData,
+        entries: [...mData.entries, createEntryFromTemplate(newTemplate)],
       };
     }
   }
@@ -1418,24 +1419,50 @@ export function updateCardBillBaseAmount(
   const newAmount = roundMoney(safeBase + purchasesTotal);
   const now = new Date().toISOString();
 
+  const hasEntry = month.entries.some((entry) => entry.templateId === cardTemplateId);
+  let nextEntries = month.entries.map((entry) => {
+    if (entry.templateId !== cardTemplateId) return entry;
+    const nextPaid = roundMoney(Math.min(entry.paidAmount, newAmount));
+    return {
+      ...entry,
+      baseAmount: safeBase,
+      amount: newAmount,
+      paidAmount: nextPaid,
+      status: deriveStatus(newAmount, nextPaid),
+      updatedAt: now,
+    };
+  });
+
+  if (!hasEntry) {
+    const cardInfo = getCreditCards(ensured).find((c) => c.templateId === cardTemplateId);
+    if (cardInfo) {
+      nextEntries = [
+        ...nextEntries,
+        {
+          id: createId('entry'),
+          templateId: cardTemplateId,
+          name: cardInfo.name,
+          type: 'expense',
+          categoryId: 'cartoes',
+          amount: newAmount,
+          baseAmount: safeBase,
+          paidAmount: 0,
+          status: 'pending',
+          isRecurring: true,
+          payments: [],
+          updatedAt: now,
+        },
+      ];
+    }
+  }
+
   return {
     ...ensured,
     months: {
       ...ensured.months,
       [monthKey]: {
         ...month,
-        entries: month.entries.map((entry) => {
-          if (entry.templateId !== cardTemplateId) return entry;
-          const nextPaid = roundMoney(Math.min(entry.paidAmount, newAmount));
-          return {
-            ...entry,
-            baseAmount: safeBase,
-            amount: newAmount,
-            paidAmount: nextPaid,
-            status: deriveStatus(newAmount, nextPaid),
-            updatedAt: now,
-          };
-        }),
+        entries: nextEntries,
       },
     },
   };

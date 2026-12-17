@@ -20,7 +20,7 @@ import {
   saveEntryWithInstallments,
   updateCardBillBaseAmount,
 } from '../../services/storage';
-import { calculateAnnualReport, calculateSummary } from '../calculations';
+import { calculateAnnualReport, calculatePaymentMethodBreakdown, calculateSummary } from '../calculations';
 import { formatBRL, parseBRL, shiftMonthKey } from '../currency';
 import { projectFutureMonths } from '../simulation';
 import { generateSuggestions } from '../suggestions';
@@ -494,5 +494,67 @@ describe('Contexto analítico do Chat IA (DeepSeek)', () => {
     expect(ctx).toContain('2027-01');
     expect(ctx).toContain('Impostos');
     expect(ctx).toContain('6.000,00');
+  });
+});
+
+describe('Atualização automática de Resumo e Relatório', () => {
+  it('reflete alterações em despesa, receita e cartão no resumo mensal, breakdown e relatório anual', () => {
+    let data = createInitialAppData('2026-12', true);
+
+    // 1. Altera despesa Luz em 2026-12 de 44 para 144 (+100)
+    const luz = data.months['2026-12']!.entries.find((e) => e.templateId === 'tpl-luz')!;
+    data = saveEntryWithInstallments(data, '2026-12', {
+      id: luz.id,
+      name: luz.name,
+      type: 'expense',
+      categoryId: luz.categoryId,
+      amount: 144,
+      isRecurring: luz.isRecurring,
+    });
+
+    // 2. Altera receita Quallit em 2026-12 de 15130 para 16130 (+1000)
+    const quallit = data.months['2026-12']!.entries.find((e) => e.templateId === 'tpl-quallit')!;
+    data = saveEntryWithInstallments(data, '2026-12', {
+      id: quallit.id,
+      name: quallit.name,
+      type: 'income',
+      categoryId: quallit.categoryId,
+      amount: 16130,
+      isRecurring: quallit.isRecurring,
+    });
+
+    // 3. Cria novo cartão Itaú em 2026-12, ajusta base em 2027-01 (outro mês já existente) e lança compra em 2026-12
+    data = saveCreditCard(data, { name: 'Itaú', shortName: 'Itaú', color: '#ea580c' }, '2026-12');
+    const itauCard = getCreditCards(data).find((c) => c.name === 'Itaú')!;
+    expect(data.months['2027-01']!.entries.some((e) => e.templateId === itauCard.templateId)).toBe(true);
+
+    data = updateCardBillBaseAmount(data, '2027-01', itauCard.templateId, 200);
+    data = addCardPurchase(data, '2026-12', {
+      cardTemplateId: itauCard.templateId,
+      description: 'Compra Itaú Teste',
+      date: '2026-12-17',
+      amount: 300,
+      categoryId: 'cartoes',
+    });
+
+    const cards = getCreditCards(data);
+    const summary2612 = calculateSummary(data.months['2026-12']!, undefined, cards);
+    expect(summary2612.totalIncome).toBe(19340);
+    expect(summary2612.totalExpense).toBe(19094.45);
+    expect(summary2612.balance).toBe(245.55);
+    // Santander (3173) + Sicredi (2960.45) + Itaú (300)
+    expect(summary2612.creditCardTotal).toBe(6433.45);
+    expect(summary2612.creditCardByCard.some((c) => c.cardName === 'Itaú' && c.total === 300)).toBe(true);
+    expect(summary2612.creditCardByCard.some((c) => c.cardName === 'Sicredi cartão' && c.total === 2960.45)).toBe(true);
+
+    const breakdown = calculatePaymentMethodBreakdown(data.months['2026-12']!, cards);
+    const creditRow = breakdown.find((b) => b.key === 'credit_card')!;
+    expect(creditRow).toBeDefined();
+    expect(creditRow.total).toBe(6433.45);
+
+    const report2027 = calculateAnnualReport(data, 2027);
+    const jan2027 = report2027.months[0]!;
+    expect(jan2027.totalExpense).toBe(17497);
+    expect(jan2027.creditCardTotal).toBe(3001); // Santander (2294) + Sicredi (507) + Itaú (200)
   });
 });

@@ -1,7 +1,8 @@
-import { ALL_CATEGORIES, CATEGORY_MAP, PAYMENT_METHOD_LABELS } from '../data/categories';
+import { ALL_CATEGORIES, CATEGORY_MAP, isCardBillEntry, PAYMENT_METHOD_LABELS } from '../data/categories';
 import {
   AppData,
   CategorySummary,
+  CreditCardAccount,
   CreditCardSummary,
   EntryStatus,
   FinancialSummary,
@@ -36,6 +37,7 @@ export function getRemainingAmount(entry: MonthEntry): number {
 export function calculateSummary(
   monthData: MonthData,
   previousMonth?: MonthData,
+  creditCards?: CreditCardAccount[],
 ): FinancialSummary {
   let totalIncome = 0;
   let receivedIncome = 0;
@@ -78,13 +80,23 @@ export function calculateSummary(
           essentialTotal = roundMoney(essentialTotal + amount);
         }
 
-        if (entry.paymentMethod === 'credit_card') {
+        const isCardBill = isCardBillEntry(entry, creditCards);
+        if (entry.paymentMethod === 'credit_card' || isCardBill) {
           creditCardTotal = roundMoney(creditCardTotal + amount);
-          const cardName = entry.creditCardName?.trim() || 'Cartão não informado';
+          const cardName = isCardBill
+            ? entry.name
+            : entry.creditCardName?.trim() || 'Cartão não informado';
           const cardAcc = cardTotals[cardName] ?? { total: 0, paid: 0, count: 0 };
           cardAcc.total = roundMoney(cardAcc.total + amount);
           cardAcc.paid = roundMoney(cardAcc.paid + paid);
-          cardAcc.count += 1;
+          if (isCardBill) {
+            const purchasesForCard = (monthData.cardPurchases ?? []).filter(
+              (p) => p.cardTemplateId === entry.templateId,
+            );
+            cardAcc.count += purchasesForCard.length > 0 ? purchasesForCard.length : 1;
+          } else {
+            cardAcc.count += 1;
+          }
           cardTotals[cardName] = cardAcc;
         }
       }
@@ -92,6 +104,12 @@ export function calculateSummary(
       if ((entry.installments ?? 0) > 1 && amount > 0) {
         installmentsCount += 1;
       }
+    }
+  }
+
+  for (const p of monthData.cardPurchases ?? []) {
+    if ((p.installments ?? 0) > 1 && p.amount > 0) {
+      installmentsCount += 1;
     }
   }
 
@@ -319,7 +337,7 @@ export function calculateAnnualReport(data: AppData, year: number): AnnualReport
       continue;
     }
 
-    const summary = calculateSummary(monthData);
+    const summary = calculateSummary(monthData, undefined, data.creditCards);
     const hasData = summary.totalIncome > 0 || summary.totalExpense > 0;
     yearIncome = roundMoney(yearIncome + summary.totalIncome);
     yearReceivedIncome = roundMoney(yearReceivedIncome + summary.receivedIncome);
@@ -374,12 +392,15 @@ export interface PaymentMethodBreakdown {
   count: number;
 }
 
-export function calculatePaymentMethodBreakdown(monthData: MonthData): PaymentMethodBreakdown[] {
+export function calculatePaymentMethodBreakdown(
+  monthData: MonthData,
+  creditCards?: CreditCardAccount[],
+): PaymentMethodBreakdown[] {
   const acc: Record<string, { total: number; paid: number; count: number }> = {};
 
   for (const entry of monthData.entries) {
     if (entry.type !== 'expense' || entry.amount <= 0) continue;
-    const key = entry.paymentMethod ?? 'unassigned';
+    const key = entry.paymentMethod ?? (isCardBillEntry(entry, creditCards) ? 'credit_card' : 'unassigned');
     const current = acc[key] ?? { total: 0, paid: 0, count: 0 };
     current.total = roundMoney(current.total + entry.amount);
     current.paid = roundMoney(current.paid + getEffectivePaidAmount(entry));

@@ -178,6 +178,7 @@ export function App() {
             appData={data}
             currentMonth={currentMonthData}
             summary={summary}
+            creditCards={creditCards}
             onSelectMonth={(mKey) => changeMonth(mKey)}
             onNotify={notify}
           />

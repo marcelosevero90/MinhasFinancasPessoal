@@ -72,7 +72,14 @@ const InlineMoneyInput: React.FC<InlineMoneyInputProps> = ({ entry, onSaveAmount
           setFocused(true);
           e.currentTarget.select();
         }}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          const nextValue = e.target.value;
+          setDraft(nextValue);
+          const parsed = parseBRL(nextValue);
+          if (parsed !== entry.amount) {
+            onSaveAmount(entry.id, parsed);
+          }
+        }}
         onBlur={() => {
           setFocused(false);
           commit();

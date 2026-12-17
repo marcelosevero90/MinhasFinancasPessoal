@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   AlertTriangle,
   ArrowDownCircle,
@@ -11,7 +11,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { AppData, FinancialSummary, MonthData, Suggestion } from '../types/finance';
-import { formatBRL, formatShortMonthLabel, shiftMonthKey } from '../utils/currency';
+import { formatBRL, formatShortMonthLabel, roundMoney, shiftMonthKey } from '../utils/currency';
 import { TabKey } from './Navigation';
 
 interface DashboardViewProps {
@@ -31,17 +31,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onOpenNewEntry,
 }) => {
-  const recentMonths = [-3, -2, -1, 0].map((delta) => {
-    const key = shiftMonthKey(currentMonth.monthKey, delta);
-    const month = appData.months[key];
-    const income = month
-      ? month.entries.filter((e) => e.type === 'income').reduce((acc, e) => acc + e.amount, 0)
-      : 0;
-    const expense = month
-      ? month.entries.filter((e) => e.type === 'expense').reduce((acc, e) => acc + e.amount, 0)
-      : 0;
-    return { key, label: formatShortMonthLabel(key), income, expense };
-  });
+  const recentMonths = useMemo(
+    () =>
+      [-3, -2, -1, 0].map((delta) => {
+        const key = shiftMonthKey(currentMonth.monthKey, delta);
+        const month = appData.months[key];
+        const income = month
+          ? roundMoney(
+              month.entries
+                .filter((e) => e.type === 'income')
+                .reduce((acc, e) => acc + Math.max(0, e.amount), 0),
+            )
+          : 0;
+        const expense = month
+          ? roundMoney(
+              month.entries
+                .filter((e) => e.type === 'expense')
+                .reduce((acc, e) => acc + Math.max(0, e.amount), 0),
+            )
+          : 0;
+        return { key, label: formatShortMonthLabel(key), income, expense };
+      }),
+    [appData.months, currentMonth.monthKey],
+  );
 
   const maxChartVal = Math.max(1, ...recentMonths.flatMap((m) => [m.income, m.expense]));
 

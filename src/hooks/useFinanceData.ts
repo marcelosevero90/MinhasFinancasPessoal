@@ -64,9 +64,11 @@ export function useFinanceData() {
   const previousMonthKey = useMemo(() => shiftMonthKey(selectedMonth, -1), [selectedMonth]);
   const previousMonthData = data.months[previousMonthKey];
 
+  const creditCards = useMemo(() => getCreditCards(data), [data]);
+
   const summary = useMemo(
-    () => calculateSummary(currentMonthData, previousMonthData),
-    [currentMonthData, previousMonthData],
+    () => calculateSummary(currentMonthData, previousMonthData, creditCards),
+    [currentMonthData, previousMonthData, creditCards],
   );
 
   const suggestions = useMemo(
@@ -273,8 +275,6 @@ export function useFinanceData() {
     },
     [selectedMonth, notify],
   );
-
-  const creditCards = useMemo(() => getCreditCards(data), [data]);
 
   const saveCard = useCallback(
     (input: SaveCreditCardInput) => {
