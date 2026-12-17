@@ -1,0 +1,157 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // App: MinhasFinanças (single family account via Firebase Auth email/password;
+    // multiple devices sign in with the same Firebase Auth uid).
+    //
+    // Document: users/{userId}/finance/meta
+    // Fields:
+    //   - version: int (required, must equal 1)
+    //   - templates: list (required, max 500 items) - ItemTemplate[]
+    //   - creditCards: list (required, max 100 items) - CreditCardAccount[]
+    //   - theme: string (required, one of 'system', 'light', 'dark')
+    //   - sicrediDec2026Seeded: bool (optional)
+    //   - updatedAt: string (required, 1..64 chars)
+    //   - updatedByDeviceId: string (required, 1..128 chars)
+    //
+    // Collection: users/{userId}/months
+    // Document ID: {monthKey} (must match '^\d{4}-\d{2}$')
+    // Fields:
+    //   - monthKey: string (required, must equal path {monthKey})
+    //   - entries: list (required, max 1000 items) - MonthEntry[]
+    //   - cardPurchases: list (required, max 1000 items) - CardPurchase[]
+    //   - updatedAt: string (required, 1..64 chars)
+    //   - updatedByDeviceId: string (required, 1..128 chars)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function validString(value, minLen, maxLen) {
+      return value is string &&
+        value.size() >= minLen &&
+        value.size() <= maxLen;
+    }
+
+    function isValidList(value, maxSize) {
+      return value is list && value.size() <= maxSize;
+    }
+
+    function isValidMonthKey(monthKey) {
+      return monthKey.matches('^\\d{4}-\\d{2}$');
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidFinanceMeta(data) {
+      return hasRequiredFields([
+        'version',
+        'templates',
+        'creditCards',
+        'theme',
+        'updatedAt',
+        'updatedByDeviceId'
+      ]) &&
+      hasOnlyAllowedFields([
+        'version',
+        'templates',
+        'creditCards',
+        'theme',
+        'sicrediDec2026Seeded',
+        'updatedAt',
+        'updatedByDeviceId'
+      ]) &&
+      data.version is int &&
+      data.version == 1 &&
+      isValidList(data.templates, 500) &&
+      isValidList(data.creditCards, 100) &&
+      data.theme is string &&
+      data.theme in ['system', 'light', 'dark'] &&
+      validString(data.updatedAt, 1, 64) &&
+      validString(data.updatedByDeviceId, 1, 128) &&
+      (!('sicrediDec2026Seeded' in data) || data.sicrediDec2026Seeded is bool);
+    }
+
+    function isValidMonthDoc(data, monthKey) {
+      return hasRequiredFields([
+        'monthKey',
+        'entries',
+        'cardPurchases',
+        'updatedAt',
+        'updatedByDeviceId'
+      ]) &&
+      hasOnlyAllowedFields([
+        'monthKey',
+        'entries',
+        'cardPurchases',
+        'updatedAt',
+        'updatedByDeviceId'
+      ]) &&
+      data.monthKey is string &&
+      data.monthKey == monthKey &&
+      isValidList(data.entries, 1000) &&
+      isValidList(data.cardPurchases, 1000) &&
+      validString(data.updatedAt, 1, 64) &&
+      validString(data.updatedByDeviceId, 1, 128);
+    }
+
+    // ===============================================================
+    // User-Scoped Finance Data
+    // ===============================================================
+
+    match /users/{userId} {
+      // Single metadata document for templates, cards, and UI theme
+      match /finance/meta {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidFinanceMeta(request.resource.data);
+        allow update: if isOwner(userId) && isValidFinanceMeta(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      // Monthly financial snapshots keyed by YYYY-MM
+      // Note: 'get' validates monthKey format while 'list' allows collection queries
+      // scoped to the authenticated owner (since Firestore rules are not filters).
+      match /months/{monthKey} {
+        allow get: if isOwner(userId) && isValidMonthKey(monthKey);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidMonthKey(monthKey) && isValidMonthDoc(request.resource.data, monthKey);
+        allow update: if isOwner(userId) && isValidMonthKey(monthKey) && isValidMonthDoc(request.resource.data, monthKey);
+        allow delete: if isOwner(userId) && isValidMonthKey(monthKey);
+      }
+    }
+
+    // ===============================================================
+    // Default Catch-All Deny
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

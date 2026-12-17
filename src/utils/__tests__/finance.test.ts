@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TEMPLATES } from '../../data/defaultItems';
+import {
+  assembleAppDataFromCloud,
+  computeCloudDiff,
+  stripUndefined,
+} from '../../services/cloudSync';
 import { buildFinancialContext } from '../../services/deepseek';
+import { parseFirebaseConfigText } from '../../services/firebase';
 import {
   addCardPurchase,
   createInitialAppData,
@@ -556,5 +562,94 @@ describe('Atualização automática de Resumo e Relatório', () => {
     const jan2027 = report2027.months[0]!;
     expect(jan2027.totalExpense).toBe(17497);
     expect(jan2027.creditCardTotal).toBe(3001); // Santander (2294) + Sicredi (507) + Itaú (200)
+  });
+});
+
+describe('Sincronização Firebase (helpers puros)', () => {
+  it('stripUndefined remove propriedades undefined recursivamente preservando valores válidos', () => {
+    const cleaned = stripUndefined({
+      a: 1,
+      b: undefined,
+      c: 'ok',
+      nested: { x: 0, y: undefined, flag: false },
+      arr: [{ id: '1', note: undefined }, { id: '2', note: 'abc' }],
+    });
+    expect(cleaned).toEqual({
+      a: 1,
+      c: 'ok',
+      nested: { x: 0, flag: false },
+      arr: [{ id: '1' }, { id: '2', note: 'abc' }],
+    });
+    expect('b' in cleaned).toBe(false);
+    expect('y' in cleaned.nested).toBe(false);
+  });
+
+  it('computeCloudDiff detecta apenas o mês modificado sem marcar meta ou outros meses', () => {
+    const base = createInitialAppData('2026-12', true);
+    const luz = base.months['2026-12']!.entries.find((e) => e.templateId === 'tpl-luz')!;
+    const updated = saveEntryWithInstallments(base, '2026-12', {
+      id: luz.id,
+      name: luz.name,
+      type: 'expense',
+      categoryId: luz.categoryId,
+      amount: 120,
+      isRecurring: luz.isRecurring,
+    });
+
+    const diff = computeCloudDiff(base, updated);
+    expect(diff.metaChanged).toBe(false);
+    expect(diff.changedMonths).toEqual(['2026-12']);
+    expect(diff.removedMonths).toEqual([]);
+  });
+
+  it('assembleAppDataFromCloud reconstrói AppData normalizado a partir dos documentos do Firestore', () => {
+    const initial = createInitialAppData('2026-12', true);
+    const assembled = assembleAppDataFromCloud(
+      {
+        version: 1,
+        templates: initial.templates,
+        creditCards: getCreditCards(initial),
+        theme: 'dark',
+        sicrediDec2026Seeded: true,
+      },
+      [
+        {
+          monthKey: '2026-12',
+          entries: initial.months['2026-12']!.entries,
+          cardPurchases: initial.months['2026-12']!.cardPurchases,
+        },
+      ],
+    );
+
+    expect(assembled.theme).toBe('dark');
+    expect(assembled.templates).toHaveLength(initial.templates.length);
+    expect(assembled.months['2026-12']!.cardPurchases).toHaveLength(36);
+    expect(calculateSummary(assembled.months['2026-12']!, undefined, getCreditCards(assembled)).totalExpense).toBe(18694.45);
+  });
+
+  it('parseFirebaseConfigText interpreta snippet JS do Firebase Console e JSON puro', () => {
+    const jsSnippet = `
+      const firebaseConfig = {
+        apiKey: "AIzaSyTestKey123",
+        authDomain: "minhas-financas-severo.firebaseapp.com",
+        projectId: "minhas-financas-severo",
+        storageBucket: "minhas-financas-severo.firebasestorage.app",
+        messagingSenderId: "123456789",
+        appId: "1:123456789:web:abcdef"
+      };
+    `;
+    const parsedJs = parseFirebaseConfigText(jsSnippet);
+    expect(parsedJs).toEqual({
+      apiKey: 'AIzaSyTestKey123',
+      authDomain: 'minhas-financas-severo.firebaseapp.com',
+      projectId: 'minhas-financas-severo',
+      storageBucket: 'minhas-financas-severo.firebasestorage.app',
+      messagingSenderId: '123456789',
+      appId: '1:123456789:web:abcdef',
+    });
+
+    const parsedJson = parseFirebaseConfigText(JSON.stringify(parsedJs));
+    expect(parsedJson?.projectId).toBe('minhas-financas-severo');
+    expect(parseFirebaseConfigText('texto invalido')).toBeNull();
   });
 });

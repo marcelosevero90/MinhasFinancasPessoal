@@ -1,4 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
+import {
+  subscribeCloudAppData,
+  syncChangedDataToCloud,
+  uploadAppDataToCloud,
+} from '../services/cloudSync';
+import {
+  getFirebaseServices,
+  isFirebaseConfigured,
+  parseFirebaseConfigText,
+  saveFirebaseConfig,
+} from '../services/firebase';
 import {
   addCardPurchase,
   AddCardPurchaseInput,
@@ -29,10 +46,61 @@ import { calculateSummary, deriveStatus } from '../utils/calculations';
 import { getCurrentMonthKey, roundMoney, shiftMonthKey } from '../utils/currency';
 import { generateSuggestions } from '../utils/suggestions';
 
+export type CloudSyncStatus =
+  | 'unconfigured'
+  | 'offline'
+  | 'connecting'
+  | 'synced'
+  | 'empty_cloud'
+  | 'error';
+
+export interface CloudUserInfo {
+  uid: string;
+  email: string | null;
+}
+
+function mapFirebaseAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code ?? '';
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'E-mail ou senha inválidos.';
+    case 'auth/email-already-in-use':
+      return 'Este e-mail já possui conta criada. Use a aba "Entrar".';
+    case 'auth/weak-password':
+      return 'A senha deve ter pelo menos 6 caracteres.';
+    case 'auth/invalid-email':
+      return 'Informe um endereço de e-mail válido.';
+    case 'auth/operation-not-allowed':
+      return 'Ative o provedor E-mail/Senha no Firebase Console (Authentication > Sign-in method).';
+    case 'auth/network-request-failed':
+      return 'Sem conexão com o Firebase. Verifique sua internet.';
+    default:
+      return err instanceof Error ? err.message : 'Erro ao autenticar no Firebase.';
+  }
+}
+
 export function useFinanceData() {
   const [data, setData] = useState<AppData>(() => loadAppData());
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getCurrentMonthKey());
   const [toastMessage, setToastMessage] = useState<string>('');
+
+  const [cloudConfigVersion, setCloudConfigVersion] = useState(0);
+  const [cloudConfigured, setCloudConfigured] = useState<boolean>(() => isFirebaseConfigured());
+  const [cloudUser, setCloudUser] = useState<CloudUserInfo | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() =>
+    isFirebaseConfigured() ? 'offline' : 'unconfigured',
+  );
+  const [cloudError, setCloudError] = useState<string>('');
+  const [cloudSubVersion, setCloudSubVersion] = useState(0);
+
+  const isApplyingRemoteRef = useRef(false);
+  const lastSyncedDataRef = useRef<AppData | null>(null);
+  const dataRef = useRef<AppData>(data);
+  dataRef.current = data;
+  const selectedMonthRef = useRef<string>(selectedMonth);
+  selectedMonthRef.current = selectedMonth;
 
   const notify = useCallback((message: string) => {
     setToastMessage(message);
@@ -47,6 +115,91 @@ export function useFinanceData() {
   useEffect(() => {
     saveAppData(data);
   }, [data]);
+
+  // Monitora autenticação Firebase
+  useEffect(() => {
+    const services = getFirebaseServices();
+    if (!services) {
+      setCloudConfigured(false);
+      setCloudUser(null);
+      setCloudStatus('unconfigured');
+      return;
+    }
+
+    setCloudConfigured(true);
+    const unsub = onAuthStateChanged(services.auth, (user) => {
+      if (user) {
+        setCloudUser({ uid: user.uid, email: user.email });
+        setCloudError('');
+      } else {
+        setCloudUser(null);
+        lastSyncedDataRef.current = null;
+        setCloudStatus('offline');
+      }
+    });
+    return unsub;
+  }, [cloudConfigVersion]);
+
+  // Escuta alterações em tempo real no Firestore enquanto autenticado
+  useEffect(() => {
+    if (!cloudUser) return;
+    const services = getFirebaseServices();
+    if (!services) return;
+
+    setCloudStatus('connecting');
+    setCloudError('');
+
+    const unsubscribe = subscribeCloudAppData(services.db, cloudUser.uid, {
+      onRemoteData: (remoteData) => {
+        const ensured = ensureMonthExists(remoteData, selectedMonthRef.current);
+        isApplyingRemoteRef.current = true;
+        lastSyncedDataRef.current = ensured;
+        setData(ensured);
+        setCloudStatus('synced');
+        setCloudError('');
+      },
+      onCloudEmpty: () => {
+        lastSyncedDataRef.current = null;
+        setCloudStatus('empty_cloud');
+      },
+      onError: (msg) => {
+        setCloudStatus('error');
+        setCloudError(msg);
+      },
+    });
+
+    return unsubscribe;
+  }, [cloudUser, cloudSubVersion]);
+
+  // Envia alterações locais para o Firestore com debounce curto
+  useEffect(() => {
+    if (!cloudUser || cloudStatus !== 'synced') return;
+    if (isApplyingRemoteRef.current) {
+      isApplyingRemoteRef.current = false;
+      return;
+    }
+
+    const services = getFirebaseServices();
+    if (!services) return;
+
+    const snapshotToSync = data;
+    const timer = window.setTimeout(() => {
+      void syncChangedDataToCloud(
+        services.db,
+        cloudUser.uid,
+        lastSyncedDataRef.current,
+        snapshotToSync,
+      )
+        .then(() => {
+          lastSyncedDataRef.current = snapshotToSync;
+        })
+        .catch((err) => {
+          setCloudError(err instanceof Error ? err.message : 'Erro ao sincronizar na nuvem.');
+        });
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [data, cloudUser, cloudStatus]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -231,14 +384,110 @@ export function useFinanceData() {
     notify('Valores do mês zerados.');
   }, [selectedMonth, notify]);
 
+  const pushDataToCloud = useCallback(
+    async (overrideData?: AppData) => {
+      const services = getFirebaseServices();
+      if (!services || !cloudUser) {
+        throw new Error('Conecte-se à conta da família antes de enviar para a nuvem.');
+      }
+      const targetData = ensureMonthExists(overrideData ?? dataRef.current, selectedMonthRef.current);
+      setCloudError('');
+      await uploadAppDataToCloud(services.db, cloudUser.uid, targetData);
+      lastSyncedDataRef.current = targetData;
+      if (overrideData) {
+        isApplyingRemoteRef.current = true;
+        setData(targetData);
+      }
+      const wasEmpty = cloudStatus === 'empty_cloud';
+      setCloudStatus('synced');
+      if (wasEmpty) {
+        setCloudSubVersion((v) => v + 1);
+      }
+      notify('Dados enviados e sincronizados na nuvem!');
+    },
+    [cloudUser, cloudStatus, notify],
+  );
+
   const importAppData = useCallback(
     (imported: AppData) => {
       const ensured = ensureMonthExists(imported, selectedMonth);
       setData(ensured);
-      notify('Backup importado com sucesso!');
+      if (cloudUser) {
+        void pushDataToCloud(ensured).catch((err) => {
+          setCloudError(err instanceof Error ? err.message : 'Backup importado localmente, mas falhou ao enviar à nuvem.');
+        });
+      } else {
+        notify('Backup importado com sucesso!');
+      }
     },
-    [selectedMonth, notify],
+    [selectedMonth, cloudUser, pushDataToCloud, notify],
   );
+
+  const configureFirebase = useCallback(
+    (configText: string): boolean => {
+      const parsed = parseFirebaseConfigText(configText);
+      if (!parsed) return false;
+      saveFirebaseConfig(parsed);
+      setCloudConfigured(true);
+      setCloudConfigVersion((v) => v + 1);
+      setCloudError('');
+      notify('Configuração do Firebase salva neste navegador!');
+      return true;
+    },
+    [notify],
+  );
+
+  const clearFirebaseConfig = useCallback(() => {
+    saveFirebaseConfig(null);
+    setCloudConfigured(false);
+    setCloudUser(null);
+    setCloudStatus('unconfigured');
+    setCloudConfigVersion((v) => v + 1);
+    notify('Configuração local do Firebase removida.');
+  }, [notify]);
+
+  const signInFamily = useCallback(
+    async (email: string, password: string) => {
+      const services = getFirebaseServices();
+      if (!services) throw new Error('Firebase não configurado.');
+      setCloudError('');
+      try {
+        await signInWithEmailAndPassword(services.auth, email.trim(), password);
+        notify('Conectado à nuvem da família!');
+      } catch (err) {
+        const msg = mapFirebaseAuthError(err);
+        setCloudError(msg);
+        throw new Error(msg);
+      }
+    },
+    [notify],
+  );
+
+  const createFamilyAccount = useCallback(
+    async (email: string, password: string) => {
+      const services = getFirebaseServices();
+      if (!services) throw new Error('Firebase não configurado.');
+      setCloudError('');
+      try {
+        await createUserWithEmailAndPassword(services.auth, email.trim(), password);
+        notify('Conta da família criada e conectada!');
+      } catch (err) {
+        const msg = mapFirebaseAuthError(err);
+        setCloudError(msg);
+        throw new Error(msg);
+      }
+    },
+    [notify],
+  );
+
+  const signOutFamily = useCallback(async () => {
+    const services = getFirebaseServices();
+    if (!services) return;
+    await signOut(services.auth);
+    lastSyncedDataRef.current = null;
+    setCloudStatus('offline');
+    notify('Desconectado da nuvem.');
+  }, [notify]);
 
   const reloadSeedPlanilha = useCallback(() => {
     setData((prev) => {
@@ -323,6 +572,16 @@ export function useFinanceData() {
     creditCards,
     saveCard,
     removeCard,
+    cloudConfigured,
+    cloudUser,
+    cloudStatus,
+    cloudError,
+    configureFirebase,
+    clearFirebaseConfig,
+    signInFamily,
+    createFamilyAccount,
+    signOutFamily,
+    pushDataToCloud,
     setTheme,
   };
 }

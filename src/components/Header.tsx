@@ -2,12 +2,15 @@ import React from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Cloud,
+  CloudOff,
   Database,
   Moon,
   Plus,
   Sun,
   Wallet,
 } from 'lucide-react';
+import { CloudSyncStatus } from '../hooks/useFinanceData';
 import { ThemePreference } from '../types/finance';
 import { formatMonthLabel } from '../utils/currency';
 
@@ -17,6 +20,8 @@ interface HeaderProps {
   theme: ThemePreference;
   onToggleTheme: () => void;
   onOpenBackup: () => void;
+  onOpenCloudSync: () => void;
+  cloudStatus: CloudSyncStatus;
   onOpenNewEntry: () => void;
 }
 
@@ -26,9 +31,12 @@ export const Header: React.FC<HeaderProps> = ({
   theme,
   onToggleTheme,
   onOpenBackup,
+  onOpenCloudSync,
+  cloudStatus,
   onOpenNewEntry,
 }) => {
   const isDark = theme === 'dark';
+  const isCloudSynced = cloudStatus === 'synced';
 
   return (
     <header className="app-header">
@@ -76,6 +84,20 @@ export const Header: React.FC<HeaderProps> = ({
             title={isDark ? 'Tema claro' : 'Tema escuro'}
           >
             {isDark ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+
+          <button
+            type="button"
+            className="btn"
+            onClick={onOpenCloudSync}
+            title={isCloudSynced ? 'Nuvem sincronizada em tempo real' : 'Conectar sincronização na nuvem'}
+          >
+            {isCloudSynced ? (
+              <Cloud size={17} className="text-success" />
+            ) : (
+              <CloudOff size={17} />
+            )}
+            <span className="hide-mobile">{isCloudSynced ? 'Nuvem' : 'Conectar'}</span>
           </button>
 
           <button

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AiChatView } from './components/AiChatView';
 import { BackupModal } from './components/BackupModal';
+import { CloudSyncModal } from './components/CloudSyncModal';
 import { CreditCardsView } from './components/CreditCardsView';
 import { DashboardView } from './components/DashboardView';
 import { EntriesView } from './components/EntriesView';
@@ -45,6 +46,16 @@ export function App() {
     creditCards,
     saveCard,
     removeCard,
+    cloudConfigured,
+    cloudUser,
+    cloudStatus,
+    cloudError,
+    configureFirebase,
+    clearFirebaseConfig,
+    signInFamily,
+    createFamilyAccount,
+    signOutFamily,
+    pushDataToCloud,
     setTheme,
   } = useFinanceData();
 
@@ -54,6 +65,7 @@ export function App() {
   const [newEntryDefaultType, setNewEntryDefaultType] = useState<EntryType>('expense');
   const [paymentModalEntryId, setPaymentModalEntryId] = useState<string | null>(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [replicateModalOpen, setReplicateModalOpen] = useState(false);
   const [replicateDefaultScope, setReplicateDefaultScope] = useState<'all' | 'expense' | 'income'>('all');
   const [simulatedPlans, setSimulatedPlans] = useState<SimulatedPlanItem[]>([]);
@@ -101,6 +113,8 @@ export function App() {
         theme={data.theme}
         onToggleTheme={handleToggleTheme}
         onOpenBackup={() => setBackupModalOpen(true)}
+        onOpenCloudSync={() => setCloudModalOpen(true)}
+        cloudStatus={cloudStatus}
         onOpenNewEntry={() => openNewModal()}
       />
 
@@ -256,6 +270,21 @@ export function App() {
         appData={data}
         defaultScope={replicateDefaultScope}
         onReplicate={replicatePeriod}
+      />
+
+      <CloudSyncModal
+        open={cloudModalOpen}
+        onClose={() => setCloudModalOpen(false)}
+        cloudConfigured={cloudConfigured}
+        cloudUser={cloudUser}
+        cloudStatus={cloudStatus}
+        cloudError={cloudError}
+        onConfigureFirebase={configureFirebase}
+        onClearFirebaseConfig={clearFirebaseConfig}
+        onSignIn={signInFamily}
+        onCreateAccount={createFamilyAccount}
+        onSignOut={signOutFamily}
+        onPushToCloud={pushDataToCloud}
       />
 
       {toastMessage && (
